@@ -2,7 +2,6 @@ import { app, BrowserWindow, dialog, Menu, shell } from 'electron';
 import path from 'node:path';
 import started from 'electron-squirrel-startup';
 
-// Handle creating/removing shortcuts on Windows when installing/uninstalling.
 if (started) {
   app.quit();
 }
@@ -176,8 +175,6 @@ app.on('web-contents-created', (_event, contents) => {
 });
 
 app.whenReady().then(() => {
-  // DevTools only in a development build; a packaged app never exposes them
-  // to the renderer unless explicitly toggled from a development URL.
   buildMenu();
   createWindow();
 

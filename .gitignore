@@ -1,20 +1,8 @@
-# Stellarlink — GitHub publishing is a whitelist, not a blacklist.
-#
-# Everything is ignored by default. Only the files a person who
-# downloads this repo needs to run/build the desktop and mobile
-# apps are re-included below. Private notes, plans, tests,
-# dev-tool configs, caches, secrets (.env*), and build output
-# stay local and never reach GitHub.
-#
-# To publish a new app file, add an explicit exception here.
-
-# 1. Ignore everything, everywhere...
+# Ignore everything by default; only files re-included below are published.
+# Directories stay traversable so re-included files inside them can be reached.
 *
-# ...but keep walking into directories so whitelisted files
-# inside them can still be reached.
 !*/
 
-# 2. Root files users need
 !.gitignore
 !README.md
 !LICENSE*
@@ -25,18 +13,13 @@
 !vite.main.config.mjs
 !vite.renderer.config.mjs
 
-# 3. App source
-#    Desktop: src/main.js, src/renderer.jsx, src/index.css
-#    Shared with mobile: src/domain.js (mobile/App.js imports it,
-#    mobile/metro.config.js watches ../src)
+# App source — desktop in src/, mobile in mobile/; both share src/domain.js.
 !/src/
 !/src/**
 !/mobile/
 !/mobile/**
 
-# 4. Re-exclude dev-only and generated junk inside the whitelisted
-#    trees. Later patterns win, so these stay local even under
-#    src/ and mobile/.
+# Re-excluded last, so these stay out even under src/ and mobile/.
 **/node_modules/
 **/.expo/
 **/.vite/
@@ -50,7 +33,7 @@ mobile/ios/
 **/*.aab
 **/*.ipa
 
-# Tests are local-only by policy — never published.
+# Tests stay local.
 **/*.test.*
 **/*.spec.*
 **/__tests__/

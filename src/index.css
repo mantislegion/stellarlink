@@ -4478,7 +4478,6 @@ body:has(.light-theme) {
 .search-palette > .palette-results {
   margin-bottom: 20px;
 }
-/* forms inside onboarding use the same stacking as modal-card */
 .onboard-form {
   display: grid;
   gap: 14px;
@@ -4529,7 +4528,6 @@ body:has(.light-theme) {
 .modal-footer {
   align-items: center;
 }
-/* polish: persistent bar icon, overview icon, page bottom spacing */
 .persistent-front .icon-button {
   width: 30px;
   height: 30px;
@@ -4660,7 +4658,6 @@ body:has(.light-theme) {
 .light-theme .tag-filter-clear {
   color: #3d2f6b;
 }
-/* hide sidebar tool icons size bug */
 .timeline-actions .icon-button svg {
   width: 16px;
   height: 16px;

@@ -730,7 +730,6 @@ function App() {
       );
     }
     // Only applies on the very first launch.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [modal, setModal] = useState(null);
   const [onboardStep, setOnboardStep] = useState(null);
