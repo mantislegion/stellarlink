@@ -300,12 +300,12 @@
 
 .topbar {
   display: flex;
-  min-height: 55px;
+  min-height: 48px;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 12px;
+  gap: 10px;
+  margin-bottom: 8px;
 }
 
 .topbar-actions {
@@ -359,14 +359,18 @@
 }
 
 .overview-card {
-  min-height: 112px;
+  min-height: 92px;
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 17px;
+  align-items: center;
+  gap: 14px;
   position: relative;
-  padding: 20px 24px;
+  padding: 14px 18px;
   border-radius: var(--radius-lg);
+}
+
+.topbar + .overview-card {
+  margin-top: 0;
 }
 
 .overview-icon {

@@ -9,7 +9,6 @@ import { formatDate, formatTime } from '../helpers.js';
 import { Avatar } from './Avatar.jsx';
 import { Icon } from './Icon.jsx';
 import { MemberNotes } from './MemberNotes.jsx';
-import { SystemMap } from './SystemMap.jsx';
 
 export function MemberProfile({
   member,
@@ -26,6 +25,7 @@ export function MemberProfile({
   onNotesEditing,
   onSaveNotes,
   onEdit,
+  onEditAppearance,
   onToggleFront,
   onEndAll,
   onPinned,
@@ -36,7 +36,19 @@ export function MemberProfile({
   onOpenMember,
   onExportMember,
 }) {
-  const appearance = member.appearance;
+  const appearance = member.appearance ?? {
+    backgroundColor: '#090812',
+    surfaceColor: '#171524',
+    textColor: '#eeeaff',
+    mutedColor: '#918ba8',
+    nameColor: '#eeeaff',
+    roleColor: '#918ba8',
+    avatarSize: 112,
+    nameSize: 21,
+    roleSize: 11,
+    spacing: 16,
+  };
+  const memberFields = Array.isArray(member.fields) ? member.fields : [];
   const contrastWarning = highContrast
     ? null
     : getContrastWarning(
@@ -47,12 +59,10 @@ export function MemberProfile({
         appearance.nameColor,
         appearance.roleColor,
       );
-  const fieldContrastWarnings = (member.fields ?? [])
+  const fieldContrastWarnings = memberFields
     .map((field) => {
-      const ratio = getContrastRatio(
-        field.style.color,
-        field.style.backgroundColor,
-      );
+      const style = field?.style ?? {};
+      const ratio = getContrastRatio(style.color, style.backgroundColor);
       return ratio !== null && ratio < 4.5
         ? `${field.label || 'Field'} text (${ratio.toFixed(1)}:1)`
         : null;
@@ -236,32 +246,34 @@ export function MemberProfile({
           </div>
         </section>
       )}
-      {member.fields.length > 0 && (
+      {memberFields.length > 0 && (
         <section className="content-section">
           <h2>Profile fields</h2>
           <div className="profile-fields">
-            {member.fields.map((field) => (
+            {memberFields.map((field) => {
+              const style = field?.style ?? {};
+              return (
               <div
-                className={`profile-field profile-field-${field.style.width}`}
+                className={`profile-field profile-field-${style.width ?? 'full'}`}
                 key={field.id}
                 style={{
-                  color: field.style.color,
-                  backgroundColor: field.style.backgroundColor,
-                  fontSize: `${field.style.fontSize}px`,
-                  minHeight: `${field.style.minHeight}px`,
+                  color: style.color,
+                  backgroundColor: style.backgroundColor,
+                  fontSize: `${style.fontSize ?? 14}px`,
+                  minHeight: `${style.minHeight ?? 64}px`,
                 }}
               >
                 <small>{field.label}</small>
                 <span>{field.value || '—'}</span>
               </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}
       {related.length > 0 && (
         <section className="content-section">
           <h2>Frequently together</h2>
-          <SystemMap member={member} related={related} onOpen={onOpenMember} />
           <div className="pinned-chips">
             {related.map((entry) => {
               const parts = [];
@@ -318,6 +330,11 @@ export function MemberProfile({
           <button className="pill-button" onClick={onEdit}>
             <Icon name="pencil" size={16} /> Edit profile
           </button>
+          {onEditAppearance && (
+            <button className="pill-button" onClick={onEditAppearance}>
+              <Icon name="settings" size={16} /> Appearance
+            </button>
+          )}
           <button className="pill-button" onClick={onViewJournal}>
             <Icon name="journal" size={16} /> View journal
           </button>

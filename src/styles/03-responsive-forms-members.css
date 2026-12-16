@@ -261,14 +261,75 @@
   gap: 13px;
   padding: 10px 13px;
   border-radius: var(--radius-md);
-  color: inherit;
+  color: var(--app-text, inherit);
   text-align: left;
   border: 1px solid var(--line);
   border-left: 3px solid var(--member-color, var(--accent));
-  background: rgba(24, 22, 38, 0.3);
+  background: var(--surface);
   transition:
     transform 160ms ease,
-    border-color 160ms ease;
+    border-color 160ms ease,
+    filter 160ms ease;
+}
+
+.member-row .avatar {
+  border: 2px solid var(--member-color, var(--accent));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--member-color) 45%, transparent);
+}
+
+.member-row .member-copy,
+.member-row .member-row-main {
+  color: var(--app-text, inherit);
+}
+
+.member-row .fronting-toggle {
+  flex: none;
+  color: var(--app-text, inherit);
+  border-color: color-mix(in srgb, var(--app-text, #fff) 35%, transparent);
+  background: color-mix(in srgb, var(--app-text, #fff) 9%, transparent);
+}
+
+/* Keep all row labels legible against the neutral row surface. */
+.member-row .member-copy strong,
+.member-row .member-copy small,
+.member-row .last-active,
+.member-row .member-status-line {
+  color: inherit;
+}
+
+.member-row .member-copy small,
+.member-row .last-active {
+  opacity: 0.82;
+}
+
+.member-row-main:hover,
+.member-row-main:focus-visible {
+  filter: brightness(1.06);
+}
+
+.member-row .pinned-icon {
+  color: inherit;
+}
+
+.member-row .recolor-button {
+  border-color: rgba(255, 255, 255, 0.45);
+}
+
+.member-row .recolor-dot {
+  border-color: rgba(255, 255, 255, 0.85);
+}
+
+.member-row .chevron {
+  color: inherit;
+}
+
+.member-row input[type='checkbox'] {
+  accent-color: #fff;
+}
+
+.light-theme .member-row .fronting-toggle {
+  color: var(--row-text, #302a43);
+  background: color-mix(in srgb, var(--row-text, #302a43) 8%, transparent);
 }
 
 .search-field {

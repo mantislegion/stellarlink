@@ -99,6 +99,11 @@
   box-shadow: none;
 }
 
+.settings-accordion-panel > .settings-card,
+.settings-accordion-panel > .settings-actions {
+  margin-bottom: 10px;
+}
+
 .settings-accordion-panel .settings-note,
 .settings-accordion-panel .backup-warning {
   margin: 0 0 12px;
@@ -297,11 +302,39 @@
 .settings-file-button {
   min-height: 42px;
   display: grid;
-  place-items: center;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: center;
+  justify-items: start;
+  gap: 12px;
+  padding: 12px 14px;
   border-bottom: 1px solid rgba(183, 162, 255, 0.07);
   background: transparent;
   color: #c5bfd9;
   font-size: 0.75rem;
+  text-align: left;
+}
+
+.settings-actions > button > span {
+  display: block;
+  min-width: 0;
+  text-align: left;
+}
+
+.settings-actions > button small {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+
+.settings-actions > button strong,
+.settings-actions > button small {
+  display: block;
+  text-align: left;
+}
+
+.settings-actions > button svg {
+  align-self: start;
+  margin-top: 2px;
 }
 
 .settings-actions > :last-child {
@@ -312,13 +345,16 @@
   color: var(--danger-text);
 }
 
-/* Danger-zone button lives outside .settings-actions; give it the same
-   centered stacked layout so title and description do not run together. */
+/* Keep destructive actions aligned with the other setting actions. */
 .danger-card .danger-action {
   display: grid;
-  place-items: center;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: center;
+  justify-items: start;
+  gap: 12px;
   width: 100%;
   min-height: 42px;
+  text-align: left;
 }
 
 .danger-card .danger-action small {
@@ -343,13 +379,40 @@
   min-height: 46px;
   align-items: center;
   justify-content: space-between;
-  padding: 0 14px;
+  gap: 12px;
+  padding: 10px 14px;
   color: #c5bfd9;
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
+  text-align: left;
 }
 
 .version-row small {
   color: #7e7995;
+  font-size: 0.75rem;
+}
+
+.about-card {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  color: #c5bfd9;
+}
+
+.about-card p {
+  margin: 0;
+  line-height: 1.6;
+}
+
+.about-card strong {
+  color: #eeeaff;
+}
+
+.light-theme .about-card {
+  color: #4a4360;
+}
+
+.light-theme .about-card strong {
+  color: #302a43;
 }
 
 .empty-state {
@@ -363,6 +426,10 @@
 .empty-state > span {
   color: #a993f1;
   font-size: 1.75rem;
+}
+
+.empty-state svg {
+  display: block;
 }
 
 .empty-state strong {
@@ -1110,4 +1177,346 @@
 
 .welcome-copy .text-button {
   margin-top: 10px;
+}
+
+/* ---- Profile templates (Settings + profile appearance) ---- */
+
+.template-picker {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 8px;
+  padding: 0;
+  border: 0;
+}
+
+.template-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.template-option.selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.editor-hint {
+  margin: 0 0 8px;
+  font-size: 0.75rem;
+}
+
+.save-template-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.save-template-field {
+  display: grid;
+  flex: 1;
+  gap: 4px;
+  min-width: 180px;
+  font-size: 0.75rem;
+}
+
+.template-settings-list {
+  display: grid;
+  gap: 10px;
+}
+
+.template-settings-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.template-settings-row:last-of-type {
+  border-bottom: 0;
+}
+
+.template-swatch {
+  display: inline-flex;
+  flex: none;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+}
+
+.template-swatch span {
+  width: 10px;
+  height: 28px;
+}
+
+/* ---- Distinct custom-field cards ---- */
+
+.custom-field-card {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: rgba(24, 22, 38, 0.35);
+}
+
+.custom-field-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.custom-field-index {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: #c6b5ff;
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+
+.custom-field-card-title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 0.8125rem;
+  font-weight: 650;
+}
+
+.custom-field-card .field-order-controls {
+  margin-left: auto;
+}
+
+.custom-field-label {
+  display: grid;
+  gap: 4px;
+  font-size: 0.75rem;
+}
+
+.custom-field-card .field-style-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+
+/* ---- System map board ---- */
+
+.map-relation-form {
+  display: grid;
+  gap: 12px;
+  margin: 14px;
+  padding: 16px;
+}
+
+.map-relation-form h2 {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.map-relation-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+.map-relation-fields label {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.map-relation-fields input,
+.map-relation-fields select,
+.map-relation-edit input {
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-light);
+  color: inherit;
+  font-size: 0.8125rem;
+}
+
+.map-relation-fields select option {
+  background: #171525;
+  color: #eeeaff;
+}
+
+.light-theme .map-relation-fields select option {
+  background: #fff;
+  color: #302a43;
+}
+
+.map-relations-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 14px;
+}
+
+.map-relations-list h2 {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.map-relation-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.8125rem;
+}
+
+.map-relation-row:last-child {
+  border-bottom: 0;
+}
+
+.map-relation-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.map-relation-arrow {
+  color: var(--muted);
+}
+
+.map-relation-label {
+  flex: 1;
+  min-width: 80px;
+  color: var(--muted);
+}
+
+.map-relation-edit {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.map-relation-edit input {
+  flex: 1 1 180px;
+}
+
+.map-board {
+  position: relative;
+  height: 460px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background:
+    radial-gradient(
+      circle at 50% 50%,
+      rgba(137, 91, 250, 0.08),
+      transparent 70%
+    ),
+    rgba(18, 16, 30, 0.6);
+  touch-action: none;
+}
+
+.map-board-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: #b8a6ff;
+  pointer-events: none;
+}
+
+.map-link-label {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: rgba(18, 16, 30, 0.85);
+  color: var(--muted);
+  font-size: 0.6875rem;
+  pointer-events: none;
+}
+
+.map-node {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 160px;
+  padding: 7px 12px 7px 9px;
+  transform: translate(-50%, -50%);
+  border: 2px solid var(--accent);
+  border-radius: var(--radius-pill);
+  background: rgba(18, 16, 30, 0.92);
+  color: #eeeaff;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: grab;
+  touch-action: none;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.map-node:active {
+  cursor: grabbing;
+}
+
+.map-node-dot {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border: 2px solid rgba(255, 255, 255, 0.4);
+  border-radius: 50%;
+}
+
+.map-node-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.light-theme .custom-field-card {
+  background: rgba(255, 255, 255, 0.6);
+}
+
+.light-theme .map-board {
+  background: rgba(255, 255, 255, 0.6);
+}
+
+.light-theme .map-node {
+  color: #342d49;
+  background: rgba(255, 255, 255, 0.95);
+}
+
+.light-theme .map-link-label {
+  color: #766f8e;
+  background: rgba(255, 255, 255, 0.9);
+}
+
+.app-shell.high-contrast .custom-field-card,
+.app-shell.high-contrast .map-board,
+.app-shell.high-contrast .map-node {
+  border-color: var(--hc-border);
+  background: var(--hc-surface);
+  color: var(--hc-text);
 }

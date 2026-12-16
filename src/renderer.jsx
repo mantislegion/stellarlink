@@ -7,12 +7,16 @@ import {
   useState,
 } from 'react';
 import { createRoot } from 'react-dom/client';
+import { version as APP_VERSION } from '../package.json';
 import {
+  addMemberLink,
   archiveMember as applyArchiveMember,
   bulkAddTag,
   bulkArchiveMembers,
   bulkDeleteJournals,
   bulkDeleteMembers,
+  buildBackupPayload,
+  buildDiagnostics,
   createClearedState,
   createFrontEntry,
   convertSimplyPluralExport,
@@ -23,7 +27,9 @@ import {
   createInitialState,
   createJournal,
   createMember,
+  createProfileTemplate,
   deleteFrontEntry,
+  deleteProfileTemplate,
   deleteTag,
   dismissCheckIn,
   filterMembers,
@@ -32,40 +38,44 @@ import {
   getCheckInStatus,
   getFrontOverview,
   getFrontTimeline,
+  getGreeting,
   getMemberStats,
-  getPrimaryFronterId,
   getReadableAccent,
   groupFrontEntries,
   LEGACY_STORAGE_KEYS,
   listMemberRoles,
+  listProfileTemplates,
   listTags,
   MAX_BACKUP_BYTES,
   mergeFrontEntries,
   mergeMembers,
   migrateState,
+  normalizeLockSecret,
   paginate,
   permanentlyDeleteMember,
-  popUndo,
   profileColors,
-  pushUndo,
   reconcileFronting,
   removeFront,
+  removeMemberLink,
   renameTag,
   restoreArchivedMember as applyRestoreArchivedMember,
   restoreDeletedMember,
+  saveProfileTemplate,
   searchJournals,
   setFront,
+  setMapNodePosition,
   setPrimaryFronter,
   softDeleteMember,
   sortJournals,
   STORAGE_KEY,
-  switchFront,
   togglePinned,
   updateFrontSessionGroup,
   updateJournalEntry,
+  updateMemberLink,
   updateMemberNotes,
   updateMemberProfile,
   validateState,
+  verifyBackupChecksum,
 } from './domain.js';
 import { Icon } from './components/Icon.jsx';
 import { AppLockScreen } from './components/AppLockScreen.jsx';
@@ -85,15 +95,23 @@ import { FrontEntryModal } from './components/FrontEntryModal.jsx';
 import { FrontTimeline } from './components/FrontTimeline.jsx';
 import { JournalModal } from './components/JournalModal.jsx';
 import { MemberModal } from './components/MemberModal.jsx';
-import { ProfileModal } from './components/ProfileModal.jsx';
+import {
+  ProfileModal,
+  ProfileAppearanceModal,
+} from './components/ProfileModal.jsx';
 import { OnboardingModal } from './components/OnboardingModal.jsx';
 import { SettingsPanel } from './components/SettingsPanel.jsx';
+import { SystemMapBoard } from './components/SystemMapBoard.jsx';
+import { HomeDashboard, HomeSlot } from './components/HomeDashboard.jsx';
+import { loadHomeLayout, saveHomeLayout } from './homeDashboard.js';
 import {
   downloadBlob,
   formatBytes,
   formatDate,
   formatTime,
 } from './helpers.js';
+import { useSystemStore } from './useSystemStore.js';
+import { logError } from './logger.js';
 import './styles/01-foundation.css';
 import './styles/02-layout-overview.css';
 import './styles/03-responsive-forms-members.css';
@@ -102,6 +120,8 @@ import './styles/05-light-theme.css';
 import './styles/06-high-contrast.css';
 import './styles/07-front-timeline.css';
 import './styles/08-motion-profile-overrides.css';
+import './styles/09-home-front-card.css';
+import './styles/10-home-dashboard.css';
 
 function readState() {
   const saved = localStorage.getItem(STORAGE_KEY);
@@ -308,7 +328,7 @@ function LoadedTime() {
 
 function App() {
   const [startup] = useState(getStartupState);
-  const [data, setData] = useState(() => {
+  const [initialData] = useState(() => {
     const initial = startup.data;
     if (!initial) return initial;
     try {
@@ -316,6 +336,19 @@ function App() {
     } catch {
       return initial;
     }
+  });
+  const {
+    data,
+    setData,
+    dataRef,
+    pushAndSet,
+    burstAndSet,
+    undoLast: undoLastFromStore,
+    undoCount,
+    undoDismissed,
+    setUndoDismissed,
+  } = useSystemStore(initialData, {
+    validateOnSet: import.meta.env.DEV ? validateState : undefined,
   });
   const [loadError, setLoadError] = useState(() => {
     if (startup.error) return startup.error;
@@ -357,7 +390,6 @@ function App() {
   }, []);
   const [modal, setModal] = useState(null);
   const [onboardStep, setOnboardStep] = useState(null);
-  const [onboardMemberId, setOnboardMemberId] = useState(null);
   const [memberQuery, setMemberQuery] = useState('');
   const [journalQuery, setJournalQuery] = useState('');
 
@@ -366,8 +398,6 @@ function App() {
   const [editingFrontId, setEditingFrontId] = useState(null);
   const [frontMode, setFrontMode] = useState('live');
   const [editingJournalId, setEditingJournalId] = useState(null);
-  const [undoCount, setUndoCount] = useState(0);
-  const [undoDismissed, setUndoDismissed] = useState(false);
   // The undo bar auto-dismisses so it does not sit over content indefinitely;
   // each new undoable change resets the timer via the undoCount dep.
   useEffect(() => {
@@ -375,11 +405,7 @@ function App() {
     const timer = setTimeout(() => setUndoDismissed(true), 10_000);
     return () => clearTimeout(timer);
   }, [undoCount, undoDismissed]);
-  const undoPastRef = useRef([]);
-  const burstUndoRef = useRef({});
   const scrollPositionsRef = useRef(new Map());
-  const dataRef = useRef(data);
-  dataRef.current = data;
   const [confirmRequest, setConfirmRequest] = useState(null);
   const confirmResolverRef = useRef(null);
   const [memberSort, setMemberSort] = useState('name');
@@ -418,6 +444,27 @@ function App() {
   });
   const [appLock, setAppLock] = useState(() => readAppLock());
   const [locked, setLocked] = useState(() => Boolean(readAppLock()));
+  const [homeLayout, setHomeLayout] = useState(() => loadHomeLayout());
+  useEffect(() => {
+    saveHomeLayout(homeLayout);
+  }, [homeLayout]);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem('stellarlink.sidebarCollapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        'stellarlink.sidebarCollapsed',
+        sidebarCollapsed ? '1' : '0',
+      );
+    } catch {
+      // Non-critical UI preference; ignore storage errors.
+    }
+  }, [sidebarCollapsed]);
   useEffect(() => {
     if (data?.settings?.fontSize) {
       document.documentElement.style.fontSize = `${data.settings.fontSize}px`;
@@ -466,54 +513,23 @@ function App() {
     setNotice({ text, kind });
   }
 
-  function pushUndoSnapshot(snapshot) {
-    undoPastRef.current = pushUndo(
-      undoPastRef.current,
-      snapshot ?? dataRef.current ?? data,
-    );
-    setUndoCount(undoPastRef.current.length);
-    setUndoDismissed(false);
-  }
-
-  function pushBurstUndo(key) {
-    const now = Date.now();
-    if (now - (burstUndoRef.current[key] || 0) > 1500) {
-      burstUndoRef.current[key] = now;
-      pushUndoSnapshot();
-    }
-  }
-
-  // Single entry point for state mutations: always snapshot for undo
-  // BEFORE applying the change, so no call site can forget (or misorder)
-  // the undo push. Burst variants collapse rapid repeats into one entry.
-  function pushAndSet(next) {
-    pushUndoSnapshot();
-    setData(next);
-  }
-
-  function burstAndSet(key, next) {
-    pushBurstUndo(key);
-    setData(next);
-  }
-
   function undoLast() {
-    const { snapshot, past } = popUndo(undoPastRef.current);
-    if (!snapshot) return;
-    undoPastRef.current = past;
-    setUndoCount(past.length);
-    setData(snapshot);
+    if (!undoLastFromStore()) return;
     setSelectedMemberIds(new Set());
     setSelectedJournalIds(new Set());
     showNotice('Undone.');
   }
 
-  useEffect(() => {
-    if (!data) return;
+  function persistNow(snapshot) {
+    if (!snapshot) return;
     try {
-      const saved = JSON.stringify(data);
+      const saved = JSON.stringify(snapshot);
       try {
         validateState(JSON.parse(saved));
       } catch (error) {
+        logError('persist-invalid', {
+          errorName: error?.constructor?.name ?? 'Error',
+        });
         setNotice({
           text: `Could not save: ${error instanceof Error ? error.message : 'data is invalid.'}`,
           kind: 'error',
@@ -529,6 +545,9 @@ function App() {
         setNotesSaveStatus('saved');
       }
     } catch (error) {
+      logError('persist-failed', {
+        errorName: error?.constructor?.name ?? 'Error',
+      });
       notesPendingRef.current = false;
       setNotesSaveStatus('save failed');
       setStorageBroken(true);
@@ -537,7 +556,38 @@ function App() {
         kind: 'error',
       });
     }
+  }
+
+  const persistTimerRef = useRef(null);
+
+  // Debounced persistence: bursts of typing/recoloring coalesce into one
+  // validate+write per quiet period instead of one per keystroke-state.
+  useEffect(() => {
+    if (!data) return;
+    persistTimerRef.current = setTimeout(() => persistNow(data), 250);
+    return () => clearTimeout(persistTimerRef.current);
   }, [data]);
+
+  // Flush a pending write when the window closes or hides so the debounce
+  // can never lose the last edit.
+  useEffect(() => {
+    function flush() {
+      if (persistTimerRef.current) {
+        clearTimeout(persistTimerRef.current);
+        persistTimerRef.current = null;
+        persistNow(dataRef.current);
+      }
+    }
+    function onVisibilityChange() {
+      if (document.visibilityState === 'hidden') flush();
+    }
+    window.addEventListener('beforeunload', flush);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('beforeunload', flush);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, []);
 
   useEffect(() => {
     if (!notice || notice.kind === 'error') return;
@@ -648,8 +698,9 @@ function App() {
   }
 
   function setAppPin(pin) {
+    const secret = normalizeLockSecret(pin);
     const salt = makePinSalt();
-    const lock = { salt, hash: hashPin(pin, salt) };
+    const lock = { salt, hash: hashPin(secret, salt) };
     writeAppLock(lock);
     setAppLock(lock);
     setLocked(false);
@@ -663,7 +714,7 @@ function App() {
 
   function unlockWithPin(pin) {
     if (!appLock) return true;
-    if (hashPin(pin, appLock.salt) === appLock.hash) {
+    if (hashPin(normalizeLockSecret(pin), appLock.salt) === appLock.hash) {
       setLocked(false);
       return true;
     }
@@ -671,7 +722,10 @@ function App() {
   }
 
   function verifyAppPin(pin) {
-    return Boolean(appLock) && hashPin(pin, appLock.salt) === appLock.hash;
+    return (
+      Boolean(appLock) &&
+      hashPin(normalizeLockSecret(pin), appLock.salt) === appLock.hash
+    );
   }
 
   function closeOnboarding() {
@@ -682,16 +736,18 @@ function App() {
     const created = createMember(name, role);
     const ts = new Date().toISOString();
     pushAndSet((current) => {
-      let next = { ...current, members: [...current.members, created] };
-      if (frontNow) next = setFront(next, created.id, ts);
-      return next;
+      const next = { ...current, members: [...current.members, created] };
+      return frontNow ? setFront(next, created.id, ts) : next;
     });
-    setOnboardMemberId(created.id);
     setOnboardStep(2);
   }
 
   function onboardingSetFront(memberId) {
     pushAndSet((current) => setFront(current, memberId));
+  }
+
+  function onboardingClearFront(memberId) {
+    pushAndSet((current) => removeFront(current, memberId));
   }
 
   function onboardingNameSystem(name) {
@@ -879,13 +935,13 @@ function App() {
           : createFrontEntry(current, memberIds, startedAt, endedAt, meta);
       validateState(next);
       pushAndSet(next);
-      showNotice(
-        entryId !== null
-          ? 'Front entry updated.'
-          : endedAt
+      if (entryId === null) {
+        showNotice(
+          endedAt
             ? 'Past fronting session added.'
             : 'Fronting session started.',
-      );
+        );
+      }
       setModal(null);
       setEditingFrontId(null);
     } catch (error) {
@@ -1028,9 +1084,7 @@ function App() {
       pushAndSet(next);
       setModal(null);
       setEditingJournalId(null);
-      showNotice(
-        wasEditing ? 'Journal updated.' : 'Journal entry saved on this device.',
-      );
+      if (!wasEditing) showNotice('Journal entry saved on this device.');
     } catch (error) {
       showNotice(
         error instanceof Error ? error.message : 'Could not save journal.',
@@ -1050,11 +1104,9 @@ function App() {
       validateState(next);
       pushAndSet(next);
       setModal(null);
-      showNotice(
-        options.startFronting
-          ? `${member.name} was added and is fronting.`
-          : `${member.name} was added.`,
-      );
+      if (options.startFronting) {
+        showNotice(`${member.name} was added and is fronting.`);
+      }
     } catch (error) {
       showNotice(
         error instanceof Error ? error.message : 'Could not add member.',
@@ -1182,8 +1234,75 @@ function App() {
     validateState(nextState);
     pushAndSet(nextState);
     setModal(null);
-    showNotice('Profile saved on this device.');
   }
+
+  function saveNewProfileTemplate(template) {
+    try {
+      const base = dataRef.current ?? data;
+      const created = createProfileTemplate(template.name, {
+        layout: template.layout,
+        color: template.color,
+        symbolColor: template.symbolColor,
+        appearance: template.appearance,
+      });
+      const nextState = saveProfileTemplate(base, created);
+      validateState(nextState);
+      pushAndSet(nextState);
+      showNotice(`Template "${created.name}" saved.`);
+      return created;
+    } catch (error) {
+      showNotice(
+        error instanceof Error ? error.message : 'Could not save template.',
+        'error',
+      );
+      return null;
+    }
+  }
+
+  function removeProfileTemplate(templateId) {
+    try {
+      const base = dataRef.current ?? data;
+      const nextState = deleteProfileTemplate(base, templateId);
+      validateState(nextState);
+      pushAndSet(nextState);
+      showNotice('Template deleted.');
+    } catch (error) {
+      showNotice(
+        error instanceof Error ? error.message : 'Could not delete template.',
+        'error',
+      );
+    }
+  }
+
+  const profileTemplates = useMemo(
+    () => listProfileTemplates(data),
+    [data?.profileTemplates],
+  );
+
+  function changeSystemMap(updater) {
+    const base = dataRef.current ?? data;
+    try {
+      const nextState = updater(base);
+      validateState(nextState);
+      burstAndSet('systemMap', nextState);
+    } catch (error) {
+      showNotice(
+        error instanceof Error ? error.message : 'Could not update the map.',
+        'error',
+      );
+    }
+  }
+
+  const mapHandlers = {
+    onAddLink: (from, to, label) =>
+      changeSystemMap((state) => addMemberLink(state, from, to, label)),
+    onUpdateLink: (linkId, label) =>
+      changeSystemMap((state) => updateMemberLink(state, linkId, label)),
+    onRemoveLink: (linkId) =>
+      changeSystemMap((state) => removeMemberLink(state, linkId)),
+    onMoveNode: (memberId, x, y) =>
+      changeSystemMap((state) => setMapNodePosition(state, memberId, x, y)),
+  };
 
   function openRecolor(member) {
     setRecolorDraft(member.color);
@@ -1202,7 +1321,6 @@ function App() {
       validateState(nextState);
       pushAndSet(nextState);
       setRecolorMemberId(null);
-      showNotice(`${member.name}'s color updated.`);
     } catch (error) {
       showNotice(
         error instanceof Error ? error.message : 'Could not update color.',
@@ -1230,7 +1348,10 @@ function App() {
     }
     try {
       const json = JSON.stringify(
-        { ...data, exportedAt: new Date().toISOString() },
+        buildBackupPayload(data, {
+          appVersion: APP_VERSION,
+          platform: 'desktop',
+        }),
         null,
         2,
       );
@@ -1248,6 +1369,29 @@ function App() {
     } catch (error) {
       showNotice(
         `Could not export backup: ${error instanceof Error ? error.message : 'unknown error'}`,
+        'error',
+      );
+    }
+  }
+
+  async function exportDiagnostics() {
+    try {
+      const json = JSON.stringify(
+        buildDiagnostics(data, {
+          appVersion: APP_VERSION,
+          platform: 'desktop',
+        }),
+        null,
+        2,
+      );
+      downloadBlob(
+        new Blob([json], { type: 'application/json' }),
+        `stellarlink-diagnostics-${new Date().toISOString().slice(0, 10)}.json`,
+      );
+      showNotice('Diagnostics file saved. It contains no names or notes.');
+    } catch (error) {
+      showNotice(
+        `Could not export diagnostics: ${error instanceof Error ? error.message : 'unknown error'}`,
         'error',
       );
     }
@@ -1298,12 +1442,25 @@ function App() {
       const simplyPlural = isSimplyPluralExport(rawImported)
         ? convertSimplyPluralExport(rawImported)
         : null;
+      const checksumOk = simplyPlural
+        ? null
+        : verifyBackupChecksum(rawImported);
+      if (checksumOk === false) {
+        throw new Error(
+          'This backup\u2019s integrity check failed \u2014 the file may have been altered or corrupted. Import cancelled.',
+        );
+      }
       const imported = simplyPlural ?? validateState(migrateState(rawImported));
+      const backupMeta = rawImported?.backupMeta;
+      const metaLine =
+        !simplyPlural && backupMeta && typeof backupMeta === 'object'
+          ? ` Exported ${backupMeta.exportedAt ?? rawImported.exportedAt ?? 'at an unknown time'} from Stellarlink ${backupMeta.appVersion || 'an older version'} (${backupMeta.platform || 'unknown platform'})${checksumOk ? '. Integrity check passed' : ''}.`
+          : '';
       const confirmed = await askConfirm({
         title: simplyPlural ? 'Import from Simply Plural?' : 'Import a backup?',
         message: simplyPlural
           ? `This Simply Plural export contains ${imported.members.length} ${memberTermPlural} and ${imported.frontingSessions?.length ?? 0} fronting sessions. Importing replaces all current data on this device. Undo is available right away, until you close the app.`
-          : `This backup contains ${imported.members.length} ${memberTermPlural}, ${imported.journals.length} journal entries and ${imported.frontingSessions?.length ?? 0} fronting sessions. Importing replaces all current data on this device. Undo is available right away, until you close the app.`,
+          : `This backup contains ${imported.members.length} ${memberTermPlural}, ${imported.journals.length} journal entries and ${imported.frontingSessions?.length ?? 0} fronting sessions.${metaLine} Importing replaces all current data on this device. Undo is available right away, until you close the app.`,
         confirmLabel: simplyPlural ? 'Import and replace' : 'Import a backup',
         danger: true,
       });
@@ -1410,12 +1567,13 @@ function App() {
         setEditingFrontId(null);
         setFrontMode('live');
         setModal('front');
-      } else if (key >= '1' && key <= '5') {
+      } else if (key >= '1' && key <= '6') {
         const targetScreen = [
           'home',
           'members',
           'fronting',
           'journal',
+          'map',
           'settings',
         ][Number(key) - 1];
         event.preventDefault();
@@ -1720,7 +1878,7 @@ function App() {
       : data.settings.accent,
     isLight,
   );
-  const greetingName = data.systemProfile.name.trim() || 'your system';
+  const greeting = getGreeting(data.settings, data.systemProfile.name, now);
   const activeScreenId =
     screen === 'member'
       ? 'members'
@@ -1743,13 +1901,18 @@ function App() {
       }
       validateState(next);
       pushAndSet(next);
-      showNotice(
-        mode === 'live'
-          ? memberIds.length === 1
-            ? `${memberById.get(memberIds[0])?.name ?? 'Member'} is now fronting.`
-            : 'Fronting session started.'
-          : 'Past fronting session added.',
-      );
+      if (
+        mode !== 'live' ||
+        memberIds.some((id) => !(base.frontingMemberIds ?? []).includes(id))
+      ) {
+        showNotice(
+          mode === 'live'
+            ? memberIds.length === 1
+              ? `${memberById.get(memberIds[0])?.name ?? 'Member'} is now fronting.`
+              : 'Fronting session started.'
+            : 'Past fronting session added.',
+        );
+      }
       setModal(null);
     } catch (error) {
       showNotice(
@@ -1763,7 +1926,7 @@ function App() {
     <div
       className={`app-shell ${isLight ? 'light-theme' : ''} ${
         data.settings.highContrast ? 'high-contrast' : ''
-      }`}
+      } ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}
       style={{
         '--accent': data.settings.accent,
         '--accent-soft': `${data.settings.accent}30`,
@@ -1777,12 +1940,30 @@ function App() {
           Skip to main content
         </a>
         <aside className="sidebar">
-          <button className="brand-lockup" onClick={() => navigate('home')}>
-            <span className="brand-star" aria-hidden="true">
-              ✦
-            </span>
-            <span>Stellarlink</span>
-          </button>
+          <div className="sidebar-head">
+            <button
+              className="brand-lockup"
+              onClick={() => navigate('home')}
+              aria-label="Stellarlink home"
+            >
+              <span className="brand-star" aria-hidden="true">
+                ✦
+              </span>
+              <span className="brand-name">Stellarlink</span>
+            </button>
+            <button
+              type="button"
+              className="icon-button sidebar-toggle"
+              onClick={() => setSidebarCollapsed((value) => !value)}
+              aria-label={
+                sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'
+              }
+              aria-pressed={sidebarCollapsed}
+              title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            >
+              <Icon name="sidebar" size={18} />
+            </button>
+          </div>
           <p className="sidebar-caption">Your private system space</p>
           <nav className="side-nav" aria-label="Main navigation">
             {navigation.map(([id, icon, label]) => (
@@ -1790,16 +1971,20 @@ function App() {
                 className={activeScreenId === id ? 'active' : ''}
                 key={id}
                 aria-current={activeScreenId === id ? 'page' : undefined}
+                aria-label={label}
+                title={sidebarCollapsed ? label : undefined}
                 onClick={() => navigate(id)}
               >
                 <Icon name={icon} size={20} />
-                {label}
+                <span className="nav-label">{label}</span>
               </button>
             ))}
           </nav>
           <div className="sidebar-foot">
             <span className="privacy-dot" aria-hidden="true" />
-            Stored only on this device
+            <span className="sidebar-foot-label">
+              Stored only on this device
+            </span>
           </div>
         </aside>
 
@@ -1855,11 +2040,8 @@ function App() {
             </button>
           </div>
 
-          {notice && (
-            <div
-              className={`notice ${notice.kind === 'error' ? 'notice-error' : ''}`}
-              role={notice.kind === 'error' ? 'alert' : 'status'}
-            >
+          {notice?.kind === 'error' && (
+            <div className="notice notice-error" role="alert">
               <span>{notice.text}</span>
               <button
                 aria-label="Dismiss message"
@@ -1872,20 +2054,17 @@ function App() {
           )}
           {undoCount > 0 && !undoDismissed && (
             <div className="undo-bar" role="status">
-              <span>
-                Undo is available for your last change{undoCount > 1 ? 's' : ''}
-                .
-              </span>
+              <span>Change saved</span>
               <button type="button" onClick={undoLast}>
                 Undo
               </button>
               <button
                 type="button"
-                aria-label="Dismiss undo bar"
+                aria-label="Dismiss undo"
                 title="Dismiss"
                 onClick={() => setUndoDismissed(true)}
               >
-                <Icon name="close" size={16} />
+                <Icon name="close" size={14} />
               </button>
             </div>
           )}
@@ -1895,276 +2074,301 @@ function App() {
               <Header
                 title={
                   <>
-                    <span className="muted">
-                      {now.getHours() < 12
-                        ? 'Good morning,'
-                        : now.getHours() < 18
-                          ? 'Good afternoon,'
-                          : 'Good evening,'}
-                    </span>
+                    <span className="muted">{greeting.line1}</span>
                     <br />
-                    {greetingName}
+                    {greeting.line2}
                   </>
                 }
               />
-              {data.members.length === 0 ? (
-                <section className="overview-card first-run-card">
-                  <div className="overview-icon" aria-hidden="true">
-                    ✦
-                  </div>
-                  <div className="first-run-copy">
-                    <h2>Your system space is ready</h2>
-                    <p className="muted">
-                      Add your first {memberTerm} to get started. Journal
-                      entries and fronting sessions will show up here.
-                    </p>
-                    <div className="first-run-actions">
+              <HomeDashboard
+                layout={homeLayout}
+                onLayoutChange={setHomeLayout}
+                showToolbar={data.members.length > 0}
+              >
+                {data.members.length === 0 ? (
+                  <section className="overview-card first-run-card">
+                    <div className="overview-icon" aria-hidden="true">
+                      ✦
+                    </div>
+                    <div className="first-run-copy">
+                      <h2>Your system space is ready</h2>
+                      <p className="muted">
+                        Add your first {memberTerm} to get started. Journal
+                        entries and fronting sessions will show up here.
+                      </p>
+                      <div className="first-run-actions">
+                        <button
+                          type="button"
+                          className="primary-button"
+                          onClick={() => setOnboardStep(0)}
+                        >
+                          Set up your system
+                        </button>
+                      </div>
+                    </div>
+                  </section>
+                ) : (
+                  <>
+                    <HomeSlot id="overview">
+                      <section className="overview-card">
+                        {data.systemProfile.avatarUrl ? (
+                          <img
+                            className="system-avatar"
+                            src={data.systemProfile.avatarUrl}
+                            alt=""
+                            style={{
+                              borderColor:
+                                data.systemProfile.color ||
+                                data.settings.accent,
+                            }}
+                          />
+                        ) : (
+                          <div
+                            className="overview-icon"
+                            aria-hidden="true"
+                            style={{ color: data.systemProfile.color }}
+                          >
+                            ✦
+                          </div>
+                        )}
+                        <div>
+                          <strong>{data.members.length}</strong>
+                          <span>{memberTermPlural} in your system</span>
+                          {(data.systemProfile.name.trim() ||
+                            data.systemProfile.tag.trim()) && (
+                            <small className="system-home-line">
+                              {data.systemProfile.name.trim()}
+                              {data.systemProfile.tag.trim()
+                                ? ` · ${data.systemProfile.tag.trim()}`
+                                : ''}
+                            </small>
+                          )}
+                        </div>
+                      </section>
+                    </HomeSlot>
+                    <HomeSlot id="currentFront">
+                      <section
+                        className="overview-card current-front-card"
+                        aria-labelledby="current-front-heading"
+                      >
+                        <div className="current-front">
+                          <strong id="current-front-heading">
+                            Current front
+                          </strong>
+                          {frontingMembers.length > 0 ? (
+                            <div className="fronting-list">
+                              {frontOverview.ongoing.map((entry) => (
+                                <div
+                                  className="fronting-row"
+                                  key={entry.memberId}
+                                >
+                                  <Avatar member={entry.member} />
+                                  <span>
+                                    <strong>{entry.member.name}</strong>
+                                    <small>
+                                      {entry.startedAt
+                                        ? `since ${formatDate(entry.startedAt)} · ${formatTime(entry.startedAt)} · ${formatDuration(entry.durationMs)}`
+                                        : 'fronting'}
+                                    </small>
+                                  </span>
+                                  <button
+                                    type="button"
+                                    className="icon-button"
+                                    aria-label={`Stop ${entry.member.name} fronting`}
+                                    title={`Stop ${entry.member.name} fronting`}
+                                    onClick={() =>
+                                      changeFrontingMember(entry.memberId)
+                                    }
+                                  >
+                                    <Icon name="stop" size={14} />
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <span>No one is fronting right now</span>
+                          )}
+                          {frontingMembers.length > 0 && (
+                            <button
+                              type="button"
+                              className="inline-link front-end-link"
+                              onClick={endFronting}
+                            >
+                              End all fronting
+                            </button>
+                          )}
+                        </div>
+                      </section>
+                    </HomeSlot>
+                  </>
+                )}
+                {checkIn?.due && (
+                  <section className="checkin-banner">
+                    <div>
+                      <strong>Time for a check-in</strong>
+                      <span>
+                        {checkIn.lastActivityAt
+                          ? `Last activity ${formatDate(checkIn.lastActivityAt)} · ${formatTime(checkIn.lastActivityAt)}.`
+                          : 'No activity recorded yet.'}
+                      </span>
+                    </div>
+                    <div className="checkin-actions">
                       <button
                         type="button"
-                        className="primary-button"
-                        onClick={() => setOnboardStep(0)}
+                        className="pill-button"
+                        onClick={() => setModal('journal')}
                       >
-                        Set up your system
+                        Write journal entry
+                      </button>
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={() => {
+                          pushAndSet((current) => dismissCheckIn(current));
+                          showNotice('Check-in reminder reset for next time.');
+                        }}
+                      >
+                        Dismiss
                       </button>
                     </div>
-                  </div>
-                </section>
-              ) : (
-                <>
-                  <section className="overview-card">
-                    {data.systemProfile.avatarUrl ? (
-                      <img
-                        className="system-avatar"
-                        src={data.systemProfile.avatarUrl}
-                        alt=""
-                        style={{
-                          borderColor:
-                            data.systemProfile.color || data.settings.accent,
-                        }}
-                      />
-                    ) : (
-                      <div
-                        className="overview-icon"
-                        aria-hidden="true"
-                        style={{ color: data.systemProfile.color }}
-                      >
-                        ✦
+                  </section>
+                )}
+                {pinnedMembers.length > 0 && (
+                  <HomeSlot id="pinned">
+                    <section className="content-section">
+                      <h2>Pinned</h2>
+                      <div className="pinned-chips">
+                        {pinnedMembers.map((member) => (
+                          <button
+                            key={member.id}
+                            type="button"
+                            className="pill-button"
+                            onClick={() => openMember(member.id)}
+                          >
+                            <Icon name="pin" size={14} /> {member.name}
+                          </button>
+                        ))}
                       </div>
-                    )}
-                    <div>
-                      <strong>{data.members.length}</strong>
-                      <span>{memberTermPlural} in your system</span>
-                      {(data.systemProfile.name.trim() ||
-                        data.systemProfile.tag.trim()) && (
-                        <small className="system-home-line">
-                          {data.systemProfile.name.trim()}
-                          {data.systemProfile.tag.trim()
-                            ? ` · ${data.systemProfile.tag.trim()}`
-                            : ''}
-                        </small>
-                      )}
-                    </div>
-                    <div className="current-front">
-                      <strong>Current front</strong>
-                      {frontingMembers.length > 0 ? (
-                        <div className="fronting-list">
-                          {frontOverview.ongoing.map((entry) => (
-                            <div className="fronting-row" key={entry.memberId}>
-                              <Avatar member={entry.member} />
-                              <span>
-                                <strong>{entry.member.name}</strong>
-                                <small>
-                                  {entry.startedAt
-                                    ? `since ${formatDate(entry.startedAt)} · ${formatTime(entry.startedAt)} · ${formatDuration(entry.durationMs)}`
-                                    : 'fronting'}
-                                </small>
-                              </span>
+                    </section>
+                  </HomeSlot>
+                )}
+                {data.members.length > 0 && (
+                  <HomeSlot id="shortcuts">
+                    <section className="content-section">
+                      <h2>Shortcuts</h2>
+                      <div className="action-grid">
+                        <button
+                          type="button"
+                          className="action-tile"
+                          onClick={() => {
+                            setEditingFrontId(null);
+                            setFrontMode('live');
+                            setModal('front');
+                          }}
+                        >
+                          <Icon name="play" size={22} />
+                          Start fronting
+                        </button>
+                        <button
+                          type="button"
+                          className="action-tile"
+                          onClick={() => navigate('fronting')}
+                        >
+                          <Icon name="fronts" size={22} />
+                          Front timeline
+                        </button>
+                        <button
+                          type="button"
+                          className="action-tile"
+                          onClick={() => setModal('journal')}
+                        >
+                          <Icon name="pencil" size={22} />
+                          Write journal entry
+                        </button>
+                        <button
+                          type="button"
+                          className="action-tile"
+                          onClick={() =>
+                            pushNav({
+                              screen: 'members',
+                              memberId: null,
+                              journalId: null,
+                              frontFilter: 'all',
+                            })
+                          }
+                        >
+                          <Icon name="members" size={22} />
+                          View {memberTermPlural}
+                        </button>
+                      </div>
+                    </section>
+                  </HomeSlot>
+                )}
+                {data.members.length > 0 && (
+                  <HomeSlot id="recentJournals">
+                    <section className="content-section">
+                      <div className="section-heading">
+                        <h2>Recent journal entries</h2>
+                        <button
+                          type="button"
+                          className="inline-link"
+                          onClick={() =>
+                            pushNav({
+                              screen: 'journal',
+                              memberId: null,
+                              journalId: null,
+                              frontFilter: 'all',
+                            })
+                          }
+                        >
+                          View all
+                        </button>
+                      </div>
+                      {recentJournals.length > 0 ? (
+                        <div className="log-list">
+                          {recentJournals.map((entry) => (
+                            <article
+                              className="log-card"
+                              key={entry.journal.id}
+                            >
                               <button
                                 type="button"
-                                className="icon-button"
-                                aria-label={`Stop ${entry.member.name} fronting`}
-                                title={`Stop ${entry.member.name} fronting`}
-                                onClick={() =>
-                                  changeFrontingMember(entry.memberId)
-                                }
+                                className="log-card-main"
+                                onClick={() => openJournal(entry.journal.id)}
                               >
-                                <Icon name="stop" size={14} />
+                                <Avatar member={entry.member} />
+                                <span className="log-copy">
+                                  <small className="log-date">
+                                    {formatDate(entry.journal.timestamp)} ·{' '}
+                                    {formatTime(entry.journal.timestamp)}
+                                  </small>
+                                  <strong>{entry.member.name}</strong>
+                                  <span className="log-preview">
+                                    {entry.journal.notes || '(no notes)'}
+                                  </span>
+                                </span>
+                                <Icon
+                                  name="chevronRight"
+                                  size={18}
+                                  className="chevron"
+                                />
                               </button>
-                            </div>
+                            </article>
                           ))}
                         </div>
                       ) : (
-                        <span>No one is fronting right now</span>
+                        <EmptyState
+                          variant="journal"
+                          title="No journal entries yet"
+                          text="Journal entries you write will appear here."
+                          action="Write a journal entry"
+                          onClick={() => setModal('journal')}
+                        />
                       )}
-                      {frontingMembers.length > 0 && (
-                        <button
-                          type="button"
-                          className="inline-link front-end-link"
-                          onClick={endFronting}
-                        >
-                          End all fronting
-                        </button>
-                      )}
-                    </div>
-                  </section>
-                </>
-              )}
-              {checkIn?.due && (
-                <section className="checkin-banner">
-                  <div>
-                    <strong>Time for a check-in</strong>
-                    <span>
-                      {checkIn.lastActivityAt
-                        ? `Last activity ${formatDate(checkIn.lastActivityAt)} · ${formatTime(checkIn.lastActivityAt)}.`
-                        : 'No activity recorded yet.'}
-                    </span>
-                  </div>
-                  <div className="checkin-actions">
-                    <button
-                      type="button"
-                      className="pill-button"
-                      onClick={() => setModal('journal')}
-                    >
-                      Write journal entry
-                    </button>
-                    <button
-                      type="button"
-                      className="text-button"
-                      onClick={() => {
-                        pushAndSet((current) => dismissCheckIn(current));
-                        showNotice('Check-in reminder reset for next time.');
-                      }}
-                    >
-                      Dismiss
-                    </button>
-                  </div>
-                </section>
-              )}
-              {pinnedMembers.length > 0 && (
-                <section className="content-section">
-                  <h2>Pinned</h2>
-                  <div className="pinned-chips">
-                    {pinnedMembers.map((member) => (
-                      <button
-                        key={member.id}
-                        type="button"
-                        className="pill-button"
-                        onClick={() => openMember(member.id)}
-                      >
-                        <Icon name="pin" size={14} /> {member.name}
-                      </button>
-                    ))}
-                  </div>
-                </section>
-              )}
-              {data.members.length > 0 && (
-                <section className="content-section">
-                  <h2>Shortcuts</h2>
-                  <div className="action-grid">
-                    <button
-                      type="button"
-                      className="action-tile"
-                      onClick={() => {
-                        setEditingFrontId(null);
-                        setFrontMode('live');
-                        setModal('front');
-                      }}
-                    >
-                      <Icon name="play" size={22} />
-                      Start fronting
-                    </button>
-                    <button
-                      type="button"
-                      className="action-tile"
-                      onClick={() => navigate('fronting')}
-                    >
-                      <Icon name="fronts" size={22} />
-                      Front timeline
-                    </button>
-                    <button
-                      type="button"
-                      className="action-tile"
-                      onClick={() => setModal('journal')}
-                    >
-                      <Icon name="pencil" size={22} />
-                      Write journal entry
-                    </button>
-                    <button
-                      type="button"
-                      className="action-tile"
-                      onClick={() =>
-                        pushNav({
-                          screen: 'members',
-                          memberId: null,
-                          journalId: null,
-                          frontFilter: 'all',
-                        })
-                      }
-                    >
-                      <Icon name="members" size={22} />
-                      View {memberTermPlural}
-                    </button>
-                  </div>
-                </section>
-              )}
-              {data.members.length > 0 && (
-                <section className="content-section">
-                  <div className="section-heading">
-                    <h2>Recent journal entries</h2>
-                    <button
-                      type="button"
-                      className="inline-link"
-                      onClick={() =>
-                        pushNav({
-                          screen: 'journal',
-                          memberId: null,
-                          journalId: null,
-                          frontFilter: 'all',
-                        })
-                      }
-                    >
-                      View all
-                    </button>
-                  </div>
-                  {recentJournals.length > 0 ? (
-                    <div className="log-list">
-                      {recentJournals.map((entry) => (
-                        <article className="log-card" key={entry.journal.id}>
-                          <button
-                            type="button"
-                            className="log-card-main"
-                            onClick={() => openJournal(entry.journal.id)}
-                          >
-                            <Avatar member={entry.member} />
-                            <span className="log-copy">
-                              <small className="log-date">
-                                {formatDate(entry.journal.timestamp)} ·{' '}
-                                {formatTime(entry.journal.timestamp)}
-                              </small>
-                              <strong>{entry.member.name}</strong>
-                              <span className="log-preview">
-                                {entry.journal.notes || '(no notes)'}
-                              </span>
-                            </span>
-                            <Icon
-                              name="chevronRight"
-                              size={18}
-                              className="chevron"
-                            />
-                          </button>
-                        </article>
-                      ))}
-                    </div>
-                  ) : (
-                    <EmptyState
-                      title="No journal entries yet"
-                      text="Journal entries you write will appear here."
-                      action="Write a journal entry"
-                      onClick={() => setModal('journal')}
-                    />
-                  )}
-                </section>
-              )}
+                    </section>
+                  </HomeSlot>
+                )}
+              </HomeDashboard>
             </>
           )}
 
@@ -2326,7 +2530,10 @@ function App() {
                     <article
                       className="member-row"
                       key={member.id}
-                      style={{ '--member-color': member.color }}
+                      style={{
+                        '--member-color': member.color,
+                        '--row-text': getReadableAccent(member.color, isLight),
+                      }}
                     >
                       {memberSelectMode && (
                         <input
@@ -2499,6 +2706,14 @@ function App() {
                 })}
                 {visibleMembers.length === 0 && (
                   <EmptyState
+                    variant={
+                      memberQuery ||
+                      frontingOnly ||
+                      pinnedOnly ||
+                      memberRole !== 'all'
+                        ? 'search'
+                        : 'members'
+                    }
                     title={
                       memberQuery ||
                       frontingOnly ||
@@ -2551,6 +2766,7 @@ function App() {
                 onNotesEditing={handleNotesEditing}
                 onSaveNotes={saveMemberNotes}
                 onEdit={() => setModal('profile')}
+                onEditAppearance={() => setModal('appearance')}
                 onToggleFront={() => changeFrontingMember(selectedMember.id)}
                 onEndAll={endFronting}
                 onPinned={() => togglePinnedMember(selectedMember)}
@@ -2790,6 +3006,9 @@ function App() {
               )}
               {pagedJournals.total === 0 && (
                 <EmptyState
+                  variant={
+                    journalQuery || journalTagFilter ? 'search' : 'journal'
+                  }
                   title={
                     journalQuery || journalTagFilter
                       ? 'No matching entries'
@@ -3061,105 +3280,7 @@ function App() {
             </>
           )}
 
-          {data.members.length > 0 && (
-            <div
-              className="persistent-front"
-              role="region"
-              aria-label="Who is fronting"
-            >
-              <div className="persistent-front-current">
-                {frontOverview.ongoing.length > 0 ? (
-                  frontOverview.ongoing.map((entry) => (
-                    <span className="persistent-fronter" key={entry.memberId}>
-                      <Avatar member={entry.member} />
-                      <span>
-                        <strong>{entry.member.name}</strong>
-                        <small>
-                          {entry.startedAt
-                            ? formatDuration(entry.durationMs)
-                            : 'fronting'}
-                        </small>
-                      </span>
-                      {entry.memberId === getPrimaryFronterId(data) &&
-                        frontOverview.ongoing.length > 1 && (
-                          <span className="primary-badge">primary</span>
-                        )}
-                      <button
-                        type="button"
-                        className="icon-button"
-                        aria-label={`Stop ${entry.member.name} fronting`}
-                        title={`Stop ${entry.member.name} fronting`}
-                        onClick={() => changeFrontingMember(entry.memberId)}
-                      >
-                        <Icon name="stop" size={14} />
-                      </button>
-                    </span>
-                  ))
-                ) : (
-                  <span className="muted">No one is fronting</span>
-                )}
-              </div>
-              <div className="persistent-front-actions">
-                {frontOverview.ongoing.length > 0 && (
-                  <label className="persistent-switch">
-                    <span>Switch to</span>
-                    <select
-                      aria-label="Switch fronting to a member"
-                      value=""
-                      onChange={(event) => {
-                        const targetId = event.target.value;
-                        if (!targetId) return;
-                        const target = (dataRef.current?.members ?? []).find(
-                          (member) => member.id === targetId,
-                        );
-                        pushAndSet((current) => switchFront(current, targetId));
-                        showNotice(
-                          `${target?.name ?? 'Member'} is now fronting.`,
-                        );
-                      }}
-                    >
-                      <option value="" disabled>
-                        Choose member
-                      </option>
-                      {data.members
-                        .filter(
-                          (member) =>
-                            !member.deletedAt &&
-                            !(data.frontingMemberIds ?? []).includes(member.id),
-                        )
-                        .map((member) => (
-                          <option key={member.id} value={member.id}>
-                            {member.name}
-                          </option>
-                        ))}
-                    </select>
-                  </label>
-                )}
-                <button
-                  type="button"
-                  className="pill-button"
-                  onClick={() => {
-                    setEditingFrontId(null);
-                    setFrontMode('live');
-                    setModal('front');
-                  }}
-                >
-                  {frontOverview.ongoing.length > 0
-                    ? 'Add co-front'
-                    : 'Start fronting'}
-                </button>
-                {frontOverview.ongoing.length > 0 && (
-                  <button
-                    type="button"
-                    className="pill-button"
-                    onClick={endFronting}
-                  >
-                    End
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
+          {screen === 'map' && <SystemMapBoard data={data} {...mapHandlers} />}
 
           {screen === 'settings' && (
             <SettingsPanel
@@ -3194,12 +3315,18 @@ function App() {
               onPermanentlyDeleteDeleted={permanentlyDeleteDeletedMember}
               onUndo={undoLast}
               onExport={exportData}
+              onExportDiagnostics={exportDiagnostics}
               onImport={importData}
               onClear={clearData}
               onReplayTour={() => {
                 navigate('home');
                 setTutorialStep(0);
               }}
+              profileTemplates={profileTemplates}
+              onSaveProfileTemplate={(template) => {
+                saveNewProfileTemplate(template);
+              }}
+              onDeleteProfileTemplate={removeProfileTemplate}
             />
           )}
         </main>
@@ -3273,6 +3400,26 @@ function App() {
             onSave={(updates) => saveProfile(selectedMember.id, updates)}
           />
         )}
+        {modal === 'appearance' && selectedMember && (
+          <ProfileAppearanceModal
+            member={selectedMember}
+            templates={profileTemplates}
+            onClose={() => setModal(null)}
+            onSave={(updates) => saveProfile(selectedMember.id, updates)}
+            onSaveTemplate={(template) => {
+              const created = saveNewProfileTemplate(template);
+              if (created) {
+                const nextState = updateMemberProfile(
+                  dataRef.current ?? data,
+                  selectedMember.id,
+                  { templateId: created.id },
+                );
+                validateState(nextState);
+                pushAndSet(nextState);
+              }
+            }}
+          />
+        )}
         {modal === 'search' && (
           <GlobalSearch
             data={data}
@@ -3298,12 +3445,11 @@ function App() {
           <OnboardingModal
             step={onboardStep}
             data={data}
-            memberId={onboardMemberId}
             setStep={setOnboardStep}
             onNameSystem={onboardingNameSystem}
             onAddMember={onboardingAddMember}
             onSetFront={onboardingSetFront}
-            onSwitchMember={setOnboardMemberId}
+            onClearFront={onboardingClearFront}
             onDone={closeOnboarding}
           />
         )}

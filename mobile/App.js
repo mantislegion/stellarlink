@@ -343,85 +343,6 @@ function AppLockScreen({ onUnlock, systemName, theme }) {
   );
 }
 
-function MobileSystemMap({ member, related, theme, onOpen }) {
-  const centerX = 165;
-  const centerY = 80;
-  const radiusX = 112;
-  const radiusY = 52;
-  return (
-    <View
-      style={{ height: 170, position: 'relative', marginBottom: 10 }}
-      accessibilityLabel={`Relationship map for ${member.name}`}
-    >
-      {related.map((entry, index) => {
-        const angle =
-          related.length === 1
-            ? -Math.PI / 2
-            : -Math.PI / 2 + (index / related.length) * Math.PI * 2;
-        const x = centerX + Math.cos(angle) * radiusX;
-        const y = centerY + Math.sin(angle) * radiusY;
-        const distance = Math.hypot(x - centerX, y - centerY);
-        return (
-          <View
-            key={entry.memberId}
-            style={{
-              position: 'absolute',
-              left: centerX,
-              top: centerY,
-              width: distance,
-              height: 2,
-              backgroundColor: entry.member.color,
-              opacity: 0.55,
-              transform: [
-                { translateX: -distance / 2 },
-                { rotate: `${angle}rad` },
-              ],
-            }}
-          />
-        );
-      })}
-      <View
-        style={{ position: 'absolute', left: centerX - 22, top: centerY - 22 }}
-      >
-        <Avatar member={member} customSize={44} />
-      </View>
-      {related.map((entry, index) => {
-        const angle =
-          related.length === 1
-            ? -Math.PI / 2
-            : -Math.PI / 2 + (index / related.length) * Math.PI * 2;
-        const x = centerX + Math.cos(angle) * radiusX;
-        const y = centerY + Math.sin(angle) * radiusY;
-        return (
-          <Pressable
-            key={entry.memberId}
-            style={{ position: 'absolute', left: x - 20, top: y - 20 }}
-            accessibilityRole="button"
-            accessibilityLabel={`View ${entry.member.name} profile`}
-            onPress={() => onOpen(entry.memberId)}
-          >
-            <Avatar member={entry.member} customSize={40} />
-          </Pressable>
-        );
-      })}
-      <Text
-        style={{
-          position: 'absolute',
-          left: centerX - 60,
-          top: centerY + 26,
-          width: 120,
-          textAlign: 'center',
-          color: theme.muted,
-          fontSize: 12,
-        }}
-        numberOfLines={1}
-      >
-        {member.name}
-      </Text>
-    </View>
-  );
-}
-
 function MobileFrontWeekStats({ data, now, theme }) {
   const stats = getFrontStats(data, now);
   const maxDayMs = Math.max(...stats.week.map((day) => day.totalMs), 1);
@@ -2730,16 +2651,7 @@ function App() {
                     <SectionTitle theme={profileTheme}>
                       Frequently together
                     </SectionTitle>
-                    <MobileSystemMap
-                      member={selectedMember}
-                      related={related}
-                      theme={theme}
-                      onOpen={(memberId) => {
-                        setSelectedMemberId(memberId);
-                        setScreen('member');
-                      }}
-                    />
-                    <View style={styles.chipRow}>
+                   <View style={styles.chipRow}>
                       {related.map((entry) => {
                         const parts = [];
                         if (entry.journalCount > 0) {

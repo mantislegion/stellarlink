@@ -110,6 +110,21 @@ const iconPaths = {
       <path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8" />
     </>
   ),
+  map: (
+    <>
+      <circle cx="6" cy="6" r="2.5" />
+      <circle cx="18" cy="7" r="2.5" />
+      <circle cx="12" cy="17" r="2.5" />
+      <path d="M8 7.2 15.8 7M7.3 8.2 10.7 15M16.6 9.2 13.4 15" />
+    </>
+  ),
+  sidebar: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M9 4v16" />
+      <path d="M5.5 8h1M5.5 11h1M5.5 14h1" />
+    </>
+  ),
 };
 
 export function Icon({ name, size = 20, className = '' }) {

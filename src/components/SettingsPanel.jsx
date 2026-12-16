@@ -2,7 +2,9 @@ import { useState } from 'react';
 import {
   MAX_SYSTEM_TAG_LENGTH,
   fontChoices,
+  normalizeLockSecret,
   profileColors,
+  validateLockSecret,
 } from '../domain.js';
 import { formatDate, formatTime, fileToAvatarDataUrl } from '../helpers.js';
 import { Header } from './Header.jsx';
@@ -81,6 +83,7 @@ export function SettingsPanel({
   onPermanentlyDeleteDeleted,
   onUndo,
   onExport,
+  onExportDiagnostics,
   onImport,
   onClear,
   onReplayTour,
@@ -92,6 +95,9 @@ export function SettingsPanel({
   onClearAppPin,
   onLockNow,
   importInputRef,
+  profileTemplates = [],
+  onDeleteProfileTemplate,
+  onSaveProfileTemplate,
 }) {
   const toggle = (id) => setOpenSection(openSection === id ? null : id);
   const s = data.settings;
@@ -109,24 +115,28 @@ export function SettingsPanel({
   const [lockCurrentPin, setLockCurrentPin] = useState('');
   const [lockError, setLockError] = useState('');
   const [lockNotice, setLockNotice] = useState('');
+  const [newTemplateName, setNewTemplateName] = useState('');
 
   function submitAppPin(event) {
     event.preventDefault();
     setLockError('');
     setLockNotice('');
-    if (!/^\d{4,12}$/.test(lockPin)) {
-      setLockError('Enter a PIN of 4 to 12 digits.');
+    const check = validateLockSecret(lockPin);
+    if (!check.valid) {
+      setLockError(check.error);
       return;
     }
-    if (lockPin !== lockPinConfirm) {
-      setLockError('PINs do not match.');
+    if (normalizeLockSecret(lockPin) !== normalizeLockSecret(lockPinConfirm)) {
+      setLockError('The PIN or password entries do not match.');
       return;
     }
     onSetAppPin(lockPin);
     setLockPin('');
     setLockPinConfirm('');
     setLockNotice(
-      'App lock is on. Stellarlink will ask for this PIN on launch.',
+      check.kind === 'pin'
+        ? 'App lock is on. Stellarlink will ask for this PIN on launch.'
+        : 'App lock is on. Stellarlink will ask for this password on launch.',
     );
   }
 
@@ -139,7 +149,7 @@ export function SettingsPanel({
       setLockCurrentPin('');
       setLockNotice('App lock removed.');
     } else {
-      setLockError('Incorrect PIN.');
+      setLockError('Incorrect PIN or password.');
     }
   }
 
@@ -364,68 +374,100 @@ export function SettingsPanel({
                 ))}
               </select>
             </div>
+            <div className="settings-row">
+              <label htmlFor="custom-greeting">Home greeting</label>
+              <input
+                id="custom-greeting"
+                type="text"
+                value={s.customGreeting ?? ''}
+                maxLength={60}
+                placeholder="Time of day (default)"
+                onChange={(event) =>
+                  onUpdateSettings(() => ({
+                    customGreeting: event.target.value.slice(0, 60),
+                  }))
+                }
+              />
+            </div>
+            <p className="settings-desc">
+              Leave blank for a time-of-day greeting on Home. A custom greeting
+              replaces it.
+            </p>
           </div>
         </SettingsSection>
 
         <SettingsSection
-          id="fronting"
-          label="Fronting"
-          description="Co-fronting and gentle check-in prompts."
-          open={openSection === 'fronting'}
-          onToggle={() => toggle('fronting')}
+          id="templates"
+          label="Profile templates"
+          description="Saved looks you can apply to any member profile."
+          count={profileTemplates.length}
+          open={openSection === 'templates'}
+          onToggle={() => toggle('templates')}
         >
-          <div className="settings-card">
-            <div className="settings-row">
-              <span className="settings-text">
-                <span>Co-fronting</span>
-                <small className="settings-desc">
-                  Several people can front at the same time. Use the front bar
-                  to start, switch, or end fronting.
-                </small>
-              </span>
-            </div>
-            <div className="settings-row">
-              <span className="settings-text">
-                <span>Check-in prompt</span>
-                <small className="settings-desc">
-                  Show a gentle check-in prompt on Home after a period without
-                  activity (while the app is open).
-                </small>
-              </span>
+          <div className="settings-card template-settings-list">
+            <p className="settings-desc">
+              Templates store the profile card layout, member and icon colors,
+              plus all appearance colors and sizing. Apply one from any
+              member&apos;s Appearance panel to keep the same theme across
+              profiles.
+            </p>
+            {profileTemplates.map((template) => (
+              <div className="template-settings-row" key={template.id}>
+                <span className="template-swatch" aria-hidden="true">
+                  <span style={{ backgroundColor: template.color }} />
+                  <span style={{ backgroundColor: template.symbolColor }} />
+                  <span
+                    style={{
+                      backgroundColor: template.appearance.surfaceColor,
+                    }}
+                  />
+                  <span
+                    style={{ backgroundColor: template.appearance.nameColor }}
+                  />
+                </span>
+                <span className="settings-text">
+                  <span>{template.name}</span>
+                  <small className="settings-desc">
+                    {template.builtIn
+                      ? `Built-in · ${template.layout}`
+                      : `Custom · ${template.layout}`}
+                  </small>
+                </span>
+                {!template.builtIn && (
+                  <button
+                    type="button"
+                    className="pill-button danger-action"
+                    onClick={() => onDeleteProfileTemplate?.(template.id)}
+                  >
+                    Delete
+                  </button>
+                )}
+              </div>
+            ))}
+            <div className="save-template-row">
+              <label className="save-template-field">
+                <span>New custom template</span>
+                <input
+                  value={newTemplateName}
+                  maxLength={40}
+                  placeholder="Template name"
+                  onChange={(event) => setNewTemplateName(event.target.value)}
+                />
+              </label>
               <button
-                className={`toggle ${s.checkInReminders ? 'on' : ''}`}
-                role="switch"
-                aria-checked={s.checkInReminders === true}
-                aria-label="Show check-in prompt on Home"
-                onClick={() =>
-                  onUpdateSettings((c) => ({
-                    checkInReminders: !c.checkInReminders,
-                  }))
-                }
+                type="button"
+                className="pill-button"
+                onClick={() => {
+                  const name = newTemplateName.trim();
+                  if (!name) return;
+                  onSaveProfileTemplate?.({ name });
+                  setNewTemplateName('');
+                }}
+                disabled={!newTemplateName.trim()}
               >
-                <i />
+                Create template
               </button>
             </div>
-            {s.checkInReminders && (
-              <div className="settings-row">
-                <label htmlFor="checkin-interval">Remind after</label>
-                <select
-                  id="checkin-interval"
-                  value={s.checkInIntervalHours ?? 24}
-                  onChange={(event) =>
-                    onUpdateSettings(() => ({
-                      checkInIntervalHours: Number(event.target.value),
-                    }))
-                  }
-                >
-                  <option value="6">6 hours</option>
-                  <option value="12">12 hours</option>
-                  <option value="24">24 hours</option>
-                  <option value="48">2 days</option>
-                  <option value="168">7 days</option>
-                </select>
-              </div>
-            )}
           </div>
         </SettingsSection>
 
@@ -699,8 +741,9 @@ export function SettingsPanel({
               <span className="settings-text">
                 <span>App lock</span>
                 <small className="settings-desc">
-                  Require a PIN on launch. Data itself stays unencrypted on this
-                  device — device lock and filesystem protections apply.
+                  Require a PIN or password on launch. Data itself stays
+                  unencrypted on this device — device lock and filesystem
+                  protections apply.
                 </small>
               </span>
               <span className="settings-lock-state">
@@ -711,15 +754,14 @@ export function SettingsPanel({
               <>
                 <form className="settings-row" onSubmit={removeAppPin}>
                   <label className="settings-text">
-                    <span>Current PIN to remove lock</span>
+                    <span>Current PIN or password to remove lock</span>
                     <input
                       type="password"
-                      inputMode="numeric"
                       value={lockCurrentPin}
                       onChange={(event) =>
                         setLockCurrentPin(event.target.value)
                       }
-                      aria-label="Current PIN"
+                      aria-label="Current PIN or password"
                     />
                   </label>
                   <span className="app-lock-actions">
@@ -739,23 +781,21 @@ export function SettingsPanel({
             ) : (
               <form className="settings-row" onSubmit={submitAppPin}>
                 <label className="settings-text">
-                  <span>New PIN (4–12 digits)</span>
+                  <span>New PIN (4–12 digits) or password (6+ characters)</span>
                   <input
                     type="password"
-                    inputMode="numeric"
                     value={lockPin}
                     onChange={(event) => setLockPin(event.target.value)}
-                    aria-label="New PIN"
+                    aria-label="New PIN or password"
                   />
                 </label>
                 <label className="settings-text">
-                  <span>Confirm PIN</span>
+                  <span>Confirm PIN or password</span>
                   <input
                     type="password"
-                    inputMode="numeric"
                     value={lockPinConfirm}
                     onChange={(event) => setLockPinConfirm(event.target.value)}
-                    aria-label="Confirm PIN"
+                    aria-label="Confirm PIN or password"
                   />
                 </label>
                 <button type="submit" className="pill-button">
@@ -789,6 +829,16 @@ export function SettingsPanel({
               <span>
                 <strong>Export a backup</strong>
                 <small>Choose where to save a plaintext JSON file.</small>
+              </span>
+            </button>
+            <button type="button" onClick={onExportDiagnostics}>
+              <Icon name="download" size={18} />
+              <span>
+                <strong>Export diagnostics</strong>
+                <small>
+                  Counts and settings shape for bug reports — no names, notes,
+                  or journal text.
+                </small>
               </span>
             </button>
             <button

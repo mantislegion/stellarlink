@@ -10,6 +10,7 @@ import {
 import fs from 'node:fs';
 import path from 'node:path';
 import started from 'electron-squirrel-startup';
+import { logError, logInfo } from './logger.js';
 
 if (started) {
   app.quit();
@@ -109,6 +110,10 @@ const createWindow = () => {
   }
 
   mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    logError('render-process-gone', {
+      reason: details.reason,
+      exitCode: details.exitCode,
+    });
     if (!mainWindow || mainWindow.isDestroyed()) return;
     void dialog
       .showMessageBox(mainWindow, {
@@ -203,6 +208,10 @@ app.on('web-contents-created', (_event, contents) => {
 });
 
 app.whenReady().then(() => {
+  logInfo('app-ready', {
+    platform: process.platform,
+    packaged: app.isPackaged,
+  });
   session.defaultSession.setPermissionRequestHandler(
     (_webContents, _permission, callback) => callback(false),
   );

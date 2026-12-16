@@ -17,6 +17,7 @@ export function FrontTimeline({
   if (groups.length === 0) {
     return (
       <EmptyState
+        variant="fronts"
         title="No fronting sessions yet"
         text="Sessions you start from the top bar, or add by hand, will appear here grouped by day."
         action="Add a past session"

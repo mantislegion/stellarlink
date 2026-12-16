@@ -5,6 +5,7 @@
   --line: rgba(83, 64, 130, 0.13);
   --muted: #766f8e;
   --muted-strong: #766f8e;
+  --app-text: #302a43;
   --danger: #b03a52;
   --danger-text: #b03a52;
   --success: #1d7a4c;
@@ -37,6 +38,8 @@
   border-color: rgba(83, 64, 130, 0.12);
   border-left-color: var(--member-color, var(--accent));
   background: linear-gradient(135deg, #fff, #f3f0fa);
+  color: #302a43;
+  --app-text: #302a43;
   box-shadow: 0 12px 32px rgba(39, 31, 61, 0.06);
 }
 
@@ -53,6 +56,10 @@
 .light-theme .overview-card strong,
 .light-theme .overview-card .fronting-row strong,
 .light-theme .member-copy small,
+.light-theme .member-row .member-copy small,
+.light-theme .member-row .last-active,
+.light-theme .member-row .member-copy strong,
+.light-theme .member-row .member-status-line,
 .light-theme .log-copy > span,
 .light-theme .log-time,
 .light-theme .muted,
@@ -179,7 +186,18 @@
 }
 
 .light-theme .undo-bar {
-  background: #f0eaff;
+  border-color: rgba(83, 64, 130, 0.18);
+  background: rgba(255, 255, 255, 0.96);
+  color: #3d3654;
+}
+
+.light-theme .undo-bar button {
+  background: rgba(91, 67, 158, 0.1);
+  color: #5b439e;
+}
+
+.light-theme .undo-bar button[aria-label='Dismiss undo'] {
+  background: transparent;
 }
 
 .light-theme .bulk-bar {
@@ -337,6 +355,45 @@
 
 .light-theme .notes-status-failed {
   color: #b03a52;
+}
+
+/* Audit (#9): elements whose base rules paint light-on-dark text with no
+   light override elsewhere — deepened to the light palette. */
+.light-theme .fronter-toggle {
+  color: #433a5e;
+}
+
+.light-theme .round-button,
+.light-theme .icon-button,
+.light-theme .filter-sort,
+.light-theme .field-order-controls button {
+  color: #5b439e;
+}
+
+.light-theme .filter-sort:hover {
+  color: #4a347e;
+}
+
+.light-theme .range-control output,
+.light-theme .layout-picker legend,
+.light-theme .member-picker legend {
+  color: #6f6887;
+}
+
+.light-theme .notice button {
+  color: #5b439e;
+}
+
+.light-theme .contrast-warning {
+  color: #8a5410;
+}
+
+.light-theme .form-error {
+  color: #b03a52;
+}
+
+.app-shell.light-theme .profile-space .profile-contrast-warning {
+  color: #9a3b47;
 }
 
 @media (max-width: 900px) {

@@ -1,0 +1,30 @@
+/* Home: "Current front" as its own card, separate from the system overview. */
+
+.current-front-card {
+  display: block;
+  margin-top: 12px;
+}
+
+.current-front-card .current-front {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.current-front-card .current-front > strong {
+  font-size: 0.8rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.current-front-card .fronting-row {
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--surface-light);
+  border: 1px solid var(--line);
+}
+
+.current-front-card .front-end-link {
+  align-self: flex-start;
+}

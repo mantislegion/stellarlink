@@ -49,18 +49,19 @@ or a development build.
 
 ## Scripts
 
-| Command                | What it does                                                |
-| ---------------------- | ----------------------------------------------------------- |
-| `npm start`            | Run the desktop app in development (Electron + Vite)        |
-| `npm run start:mobile` | Start the mobile app via Expo                               |
-| `npm test`             | Run the domain test suite (`node --test`)                   |
-| `npm run test:e2e`     | Package, then run the Playwright Electron tests (`e2e/`)    |
-| `npm run test:e2e:run` | Run the Playwright tests against the last package build     |
-| `npm run lint`         | Lint + format check (`oxlint`, `oxfmt --check`)             |
-| `npm run lint:fix`     | Auto-fix lint/format issues                                 |
-| `npm run package`      | Build the unpackaged desktop app (`electron-forge package`) |
-| `npm run make`         | Build distributable installers (`electron-forge make`)      |
-| `npm run release`      | Publish a release build (`electron-forge release`)          |
+| Command                   | What it does                                                |
+| ------------------------- | ----------------------------------------------------------- |
+| `npm start`               | Run the desktop app in development (Electron + Vite)        |
+| `npm run start:mobile`    | Start the mobile app via Expo                               |
+| `npm test`                | Run the domain test suite (`node --test`)                   |
+| `npm run test:components` | Run the component tests (Vitest + RTL + jsdom)              |
+| `npm run test:e2e`        | Package, then run the Playwright Electron tests (`e2e/`)    |
+| `npm run test:e2e:run`    | Run the Playwright tests against the last package build     |
+| `npm run lint`            | Lint + format check (`oxlint`, `oxfmt --check`)             |
+| `npm run lint:fix`        | Auto-fix lint/format issues                                 |
+| `npm run package`         | Build the unpackaged desktop app (`electron-forge package`) |
+| `npm run make`            | Build distributable installers (`electron-forge make`)      |
+| `npm run release`         | Publish a release build (`electron-forge release`)          |
 
 ## Privacy and backups
 

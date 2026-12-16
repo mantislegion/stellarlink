@@ -5,12 +5,11 @@ import { useModalDialog } from './ConfirmDialog.jsx';
 export function OnboardingModal({
   step,
   data,
-  memberId,
   setStep,
   onNameSystem,
   onAddMember,
   onSetFront,
-  onSwitchMember,
+  onClearFront,
   onDone,
 }) {
   const { cardRef, requestClose } = useModalDialog(onDone, false);
@@ -116,13 +115,16 @@ export function OnboardingModal({
                 placeholder="e.g. protector"
               />
             </label>
-            <label className="filter-check">
+            <label className="filter-check onboarding-front-choice">
               <input
                 type="checkbox"
                 checked={frontNow}
                 onChange={(event) => setFrontNow(event.target.checked)}
               />
-              Set them as fronting right away
+              <span>
+                Start fronting now
+                <small>You can update this after setup.</small>
+              </span>
             </label>
             {error && (
               <p className="form-error" role="alert">
@@ -146,6 +148,10 @@ export function OnboardingModal({
         {step === 2 && (
           <>
             <p className="muted">Who is fronting right now?</p>
+            <p className="field-hint">
+              Select everyone currently fronting. You can update this any time
+              from a member&apos;s row or the front timeline.
+            </p>
             {activeMembers.length === 0 ? (
               <p className="muted">
                 No members yet — you can skip this for now.
@@ -157,19 +163,26 @@ export function OnboardingModal({
                     key={member.id}
                     type="button"
                     className={
-                      data.frontingMemberIds.includes(member.id) ||
-                      member.id === memberId
+                      data.frontingMemberIds.includes(member.id)
                         ? 'member-pick active'
                         : 'member-pick'
                     }
                     aria-pressed={data.frontingMemberIds.includes(member.id)}
                     onClick={() => {
-                      onSwitchMember(member.id);
-                      onSetFront(member.id);
+                      if (data.frontingMemberIds.includes(member.id)) {
+                        onClearFront(member.id);
+                      } else {
+                        onSetFront(member.id);
+                      }
                     }}
                   >
                     <Avatar member={member} />
                     <span>{member.name}</span>
+                    <small>
+                      {data.frontingMemberIds.includes(member.id)
+                        ? 'Fronting · click to remove'
+                        : 'Click to add as fronter'}
+                    </small>
                   </button>
                 ))}
               </div>

@@ -10,6 +10,7 @@ export const navigation = [
   ['members', 'members', 'Members'],
   ['fronting', 'fronts', 'Fronts'],
   ['journal', 'journal', 'Journal'],
+  ['map', 'map', 'System map'],
   ['settings', 'settings', 'Settings'],
 ];
 

@@ -5,15 +5,14 @@ import { Icon } from './Icon.jsx';
 export function MemberModal({ onClose, onSave, memberTerm = 'member' }) {
   const [name, setName] = useState('');
   const [role, setRole] = useState('');
-  const [frontNow, setFrontNow] = useState(false);
   const [error, setError] = useState('');
-  const dirty = name.trim() !== '' || role.trim() !== '' || frontNow;
+  const dirty = name.trim() !== '' || role.trim() !== '';
   const { cardRef, requestClose } = useModalDialog(onClose, dirty);
 
   function submit(event) {
     event.preventDefault();
     try {
-      onSave(name, role, { startFronting: frontNow });
+      onSave(name, role);
     } catch (caught) {
       setError(caught.message);
     }
@@ -67,14 +66,7 @@ export function MemberModal({ onClose, onSave, memberTerm = 'member' }) {
             placeholder="e.g. protector"
           />
         </label>
-        <label className="filter-check">
-          <input
-            type="checkbox"
-            checked={frontNow}
-            onChange={(event) => setFrontNow(event.target.checked)}
-          />
-          Start fronting right away
-        </label>
+
         {error && (
           <p className="form-error" role="alert">
             {error}

@@ -41,6 +41,9 @@ export const profileColors = [
   '#4f9c84',
 ];
 
+// V1 backups shipped with sample ("starter") members/logs baked in.
+// These IDs exist only so the V1 migration path below can filter that
+// seed data out of a user's real data. Do not use them anywhere else.
 const starterMemberIds = new Set([
   'm-ell',
   'm-sab',
@@ -114,6 +117,75 @@ const defaultFieldStyle = {
   minHeight: 70,
 };
 
+const maxTemplates = 50;
+const maxTemplateNameLength = 40;
+const maxMapNodes = 200;
+const maxMapLinks = 400;
+const maxMapLabelLength = 40;
+const defaultTemplateAppearance = {
+  backgroundColor: '#090812',
+  surfaceColor: '#171524',
+  textColor: '#eeeaff',
+  mutedColor: '#918ba8',
+  nameColor: '#eeeaff',
+  roleColor: '#918ba8',
+  avatarSize: 112,
+  nameSize: 21,
+  roleSize: 11,
+  spacing: 16,
+};
+
+// Built-in profile layout templates shipped with the app. Custom templates
+// live in state.profileTemplates so they travel with backups.
+export const builtInProfileTemplates = [
+  {
+    id: 'builtin-centered',
+    name: 'Centered',
+    layout: 'centered',
+    appearance: { ...defaultTemplateAppearance },
+    builtIn: true,
+  },
+  {
+    id: 'builtin-compact',
+    name: 'Compact',
+    layout: 'compact',
+    appearance: {
+      ...defaultTemplateAppearance,
+      avatarSize: 64,
+      nameSize: 18,
+      roleSize: 10,
+      spacing: 8,
+    },
+    builtIn: true,
+  },
+  {
+    id: 'builtin-banner',
+    name: 'Banner',
+    layout: 'banner',
+    appearance: {
+      ...defaultTemplateAppearance,
+      backgroundColor: '#140f24',
+      surfaceColor: '#1d1830',
+      avatarSize: 132,
+      spacing: 20,
+    },
+    builtIn: true,
+  },
+  {
+    id: 'builtin-canvas',
+    name: 'Canvas',
+    layout: 'canvas',
+    appearance: {
+      ...defaultTemplateAppearance,
+      backgroundColor: '#0d0b18',
+      surfaceColor: '#161326',
+      avatarSize: 96,
+      spacing: 24,
+    },
+    builtIn: true,
+  },
+];
+
 export function createInitialState() {
   return {
     version: 3,
@@ -123,6 +195,8 @@ export function createInitialState() {
     archivedMembers: [],
     frontingMemberIds: [],
     frontingSessions: [],
+    profileTemplates: [],
+    systemMap: { links: [], positions: [] },
     systemProfile: {
       name: '',
       pronouns: '',
@@ -133,6 +207,7 @@ export function createInitialState() {
     },
     settings: {
       accent: defaultAccent,
+      customGreeting: '',
       darkMode: true,
       highContrast: false,
       fontSize: 16,
@@ -159,6 +234,16 @@ export function createClearedState(state) {
   };
 }
 
+// Schema migration runner: each step upgrades a backup of one schema
+// version to a validated v3 state. To add a future version, add its
+// step here (and raise the dispatch in migrateState); earlier steps
+// stay untouched.
+const MIGRATION_STEPS = [
+  { fromVersion: 3, migrate: migrateV3State },
+  { fromVersion: 1, migrate: migrateLegacyState },
+  { fromVersion: 2, migrate: migrateLegacyState },
+];
+
 export function migrateState(value) {
   if (!value || typeof value !== 'object') {
     throw new Error('This file is not a valid Stellarlink backup.');
@@ -176,98 +261,109 @@ export function migrateState(value) {
   if (overMemberCap || overEntryCap) {
     throw new Error('This backup is too large to import.');
   }
-  if (value.version === 3) {
-    if (!Array.isArray(value.members)) {
-      throw new Error('This file is not a valid Stellarlink backup.');
-    }
-    const members = value.members.map((member, index) => {
-      try {
-        return migrateMember(member);
-      } catch {
-        throw memberError(member, index);
-      }
-    });
-    const archivedMembers = (
-      Array.isArray(value.archivedMembers) ? value.archivedMembers : []
-    ).map((member, index) => {
-      try {
-        return migrateMember(member);
-      } catch {
-        throw memberError(member, members.length + index);
-      }
-    });
-    const knownIds = new Set(
-      [...members, ...archivedMembers].map((member) => member.id),
-    );
-    const logs = (Array.isArray(value.logs) ? value.logs : []).map(
-      (log, index) => {
-        try {
-          return migrateEntry(log, knownIds);
-        } catch (error) {
-          throw entryError('log', index, error);
-        }
-      },
-    );
-    const journals = (Array.isArray(value.journals) ? value.journals : []).map(
-      (journal, index) => {
-        try {
-          return migrateEntry(journal, knownIds);
-        } catch (error) {
-          throw entryError('journal', index, error);
-        }
-      },
-    );
-    const activeIds = new Set(
-      members.filter((member) => !member.deletedAt).map((m) => m.id),
-    );
-    const frontingMemberIds = [
-      ...new Set(
-        (Array.isArray(value.frontingMemberIds)
-          ? value.frontingMemberIds
-          : []
-        ).filter((id) => typeof id === 'string' && activeIds.has(id)),
-      ),
-    ];
-    const frontingSessions = migrateFrontingSessions(
-      value.frontingSessions,
-      frontingMemberIds,
-      logs,
-      knownIds,
-    );
-    const settings = migrateSettings(value.settings);
-    const openForFronters = new Set(
-      frontingSessions
-        .filter(
-          (session) => !session.endedAt && activeIds.has(session.memberId),
-        )
-        .map((session) => session.memberId),
-    );
-    const allowedFronters = frontingMemberIds.filter((id) =>
-      openForFronters.has(id),
-    );
-    const allowedSet = new Set(allowedFronters);
-    const sessions = frontingSessions.map((session) =>
-      !session.endedAt && !allowedSet.has(session.memberId)
-        ? {
-            ...session,
-            endedAt: isParseable(session.startedAt)
-              ? session.startedAt
-              : new Date().toISOString(),
-          }
-        : session,
-    );
-    return validateState({
-      version: 3,
-      members,
-      logs,
-      journals,
-      archivedMembers,
-      frontingMemberIds: allowedFronters,
-      frontingSessions: sessions,
-      systemProfile: migrateSystemProfile(value.systemProfile),
-      settings,
-    });
+  const step = MIGRATION_STEPS.find(
+    (candidate) => candidate.fromVersion === value.version,
+  );
+  if (!step) {
+    throw new Error('This file is not a valid Stellarlink backup.');
   }
+  return step.migrate(value);
+}
+
+function migrateV3State(value) {
+  if (!Array.isArray(value.members)) {
+    throw new Error('This file is not a valid Stellarlink backup.');
+  }
+  const members = value.members.map((member, index) => {
+    try {
+      return migrateMember(member);
+    } catch {
+      throw memberError(member, index);
+    }
+  });
+  const archivedMembers = (
+    Array.isArray(value.archivedMembers) ? value.archivedMembers : []
+  ).map((member, index) => {
+    try {
+      return migrateMember(member);
+    } catch {
+      throw memberError(member, members.length + index);
+    }
+  });
+  const knownIds = new Set(
+    [...members, ...archivedMembers].map((member) => member.id),
+  );
+  const logs = (Array.isArray(value.logs) ? value.logs : []).map(
+    (log, index) => {
+      try {
+        return migrateEntry(log, knownIds);
+      } catch (error) {
+        throw entryError('log', index, error);
+      }
+    },
+  );
+  const journals = (Array.isArray(value.journals) ? value.journals : []).map(
+    (journal, index) => {
+      try {
+        return migrateEntry(journal, knownIds);
+      } catch (error) {
+        throw entryError('journal', index, error);
+      }
+    },
+  );
+  const activeIds = new Set(
+    members.filter((member) => !member.deletedAt).map((m) => m.id),
+  );
+  const frontingMemberIds = [
+    ...new Set(
+      (Array.isArray(value.frontingMemberIds)
+        ? value.frontingMemberIds
+        : []
+      ).filter((id) => typeof id === 'string' && activeIds.has(id)),
+    ),
+  ];
+  const frontingSessions = migrateFrontingSessions(
+    value.frontingSessions,
+    frontingMemberIds,
+    logs,
+    knownIds,
+  );
+  const settings = migrateSettings(value.settings);
+  const openForFronters = new Set(
+    frontingSessions
+      .filter((session) => !session.endedAt && activeIds.has(session.memberId))
+      .map((session) => session.memberId),
+  );
+  const allowedFronters = frontingMemberIds.filter((id) =>
+    openForFronters.has(id),
+  );
+  const allowedSet = new Set(allowedFronters);
+  const sessions = frontingSessions.map((session) =>
+    !session.endedAt && !allowedSet.has(session.memberId)
+      ? {
+          ...session,
+          endedAt: isParseable(session.startedAt)
+            ? session.startedAt
+            : new Date().toISOString(),
+        }
+      : session,
+  );
+  return validateState({
+    version: 3,
+    members,
+    logs,
+    journals,
+    archivedMembers,
+    frontingMemberIds: allowedFronters,
+    frontingSessions: sessions,
+    profileTemplates: migrateProfileTemplates(value.profileTemplates),
+    systemMap: migrateSystemMap(value.systemMap, knownIds),
+    systemProfile: migrateSystemProfile(value.systemProfile),
+    settings,
+  });
+}
+
+function migrateLegacyState(value) {
   if (
     ![1, 2].includes(value.version) ||
     !Array.isArray(value.members) ||
@@ -276,29 +372,39 @@ export function migrateState(value) {
     throw new Error('This file is not a valid Stellarlink backup.');
   }
 
-  const members = value.members
-    .filter(
-      (member) =>
-        member &&
-        typeof member === 'object' &&
-        (value.version !== 1 || !starterMemberIds.has(member.id)),
-    )
-    .map(migrateMember);
+  const members = [];
+  value.members.forEach((member, index) => {
+    if (!member || typeof member !== 'object') return;
+    if (value.version === 1 && starterMemberIds.has(member.id)) return;
+    try {
+      members.push(migrateMember(member));
+    } catch {
+      throw memberError(member, index);
+    }
+  });
   if (members.length > MAX_IMPORT_MEMBERS) {
     throw new Error('This backup is too large to import.');
   }
   const memberIds = new Set(members.map((member) => member.id));
-  const logs = value.logs
-    .filter(
-      (log) =>
-        log &&
-        typeof log === 'object' &&
-        (value.version !== 1 || !starterLogIds.has(log.id)) &&
-        (memberIds.has(log.memberId) ||
-          (Array.isArray(log.linkedMemberIds) &&
-            log.linkedMemberIds.some((id) => memberIds.has(id)))),
-    )
-    .map((log) => migrateEntry(log, memberIds));
+  const logs = [];
+  value.logs.forEach((log, index) => {
+    if (!log || typeof log !== 'object') return;
+    if (value.version === 1 && starterLogIds.has(log.id)) return;
+    if (
+      !memberIds.has(log.memberId) &&
+      !(
+        Array.isArray(log.linkedMemberIds) &&
+        log.linkedMemberIds.some((id) => memberIds.has(id))
+      )
+    ) {
+      return;
+    }
+    try {
+      logs.push(migrateEntry(log, memberIds));
+    } catch (error) {
+      throw entryError('log', index, error);
+    }
+  });
 
   return validateState({
     version: 3,
@@ -308,6 +414,8 @@ export function migrateState(value) {
     archivedMembers: [],
     frontingMemberIds: [],
     frontingSessions: [],
+    profileTemplates: [],
+    systemMap: { links: [], positions: [] },
     systemProfile: {
       name: '',
       pronouns: '',
@@ -321,48 +429,122 @@ export function migrateState(value) {
 }
 
 export function validateState(value) {
+  const invalid = (detail) => {
+    throw new Error(`This file is not a valid Stellarlink backup: ${detail}.`);
+  };
+  if (!value || typeof value !== 'object') invalid('expected a backup object');
+  if (value.version !== 3) invalid('unsupported schema version');
+  if (!Array.isArray(value.members)) invalid('members must be a list');
+  if (!Array.isArray(value.logs)) invalid('logs must be a list');
+  if (!Array.isArray(value.archivedMembers)) {
+    invalid('archivedMembers must be a list');
+  }
+  if (!Array.isArray(value.frontingMemberIds)) {
+    invalid('frontingMemberIds must be a list');
+  }
+  if (!Array.isArray(value.journals)) invalid('journals must be a list');
   if (
-    !value ||
-    value.version !== 3 ||
-    !Array.isArray(value.members) ||
-    !Array.isArray(value.logs) ||
-    !Array.isArray(value.archivedMembers) ||
-    !Array.isArray(value.frontingMemberIds) ||
-    !Array.isArray(value.journals) ||
-    (value.frontingSessions !== undefined &&
-      !Array.isArray(value.frontingSessions)) ||
-    !value.settings ||
-    typeof value.settings.darkMode !== 'boolean' ||
-    !isHexColor(value.settings.accent) ||
-    (value.settings.highContrast !== undefined &&
-      typeof value.settings.highContrast !== 'boolean') ||
-    (value.settings.fontSize !== undefined &&
-      !inRange(value.settings.fontSize, 12, 24)) ||
-    (value.settings.fontChoice !== undefined &&
-      !allowedFontChoice(value.settings.fontChoice)) ||
-    (value.settings.memberTerm !== undefined &&
-      !isValidTerm(value.settings.memberTerm)) ||
-    (value.settings.systemTerm !== undefined &&
-      !isValidTerm(value.settings.systemTerm)) ||
-    (value.settings.checkInReminders !== undefined &&
-      typeof value.settings.checkInReminders !== 'boolean') ||
-    (value.settings.checkInIntervalHours !== undefined &&
-      !inRange(value.settings.checkInIntervalHours, 1, 168)) ||
-    (value.settings.checkInLastSeenAt !== undefined &&
-      !isTimestampOrEmpty(value.settings.checkInLastSeenAt)) ||
-    !value.systemProfile ||
-    typeof value.systemProfile.name !== 'string' ||
-    value.systemProfile.name.length > maxProfileNameLength ||
-    typeof value.systemProfile.pronouns !== 'string' ||
-    value.systemProfile.pronouns.length > maxProfilePronounsLength ||
-    typeof value.systemProfile.tag !== 'string' ||
-    value.systemProfile.tag.length > MAX_SYSTEM_TAG_LENGTH ||
-    typeof value.systemProfile.description !== 'string' ||
-    value.systemProfile.description.length > maxProfileTextLength ||
-    !isValidAvatarValue(value.systemProfile.avatarUrl) ||
-    !isHexColor(value.systemProfile.color)
+    value.frontingSessions !== undefined &&
+    !Array.isArray(value.frontingSessions)
   ) {
-    throw new Error('This file is not a valid Stellarlink backup.');
+    invalid('frontingSessions must be a list');
+  }
+  if (!value.settings || typeof value.settings !== 'object') {
+    invalid('settings are missing');
+  }
+  if (typeof value.settings.darkMode !== 'boolean') {
+    invalid('settings.darkMode must be true or false');
+  }
+  if (
+    value.settings.customGreeting !== undefined &&
+    (typeof value.settings.customGreeting !== 'string' ||
+      value.settings.customGreeting.length > 60)
+  ) {
+    invalid('settings.customGreeting must be text of at most 60 characters');
+  }
+  if (!isHexColor(value.settings.accent)) {
+    invalid('settings.accent must be a hex color');
+  }
+  if (
+    value.settings.highContrast !== undefined &&
+    typeof value.settings.highContrast !== 'boolean'
+  ) {
+    invalid('settings.highContrast must be true or false');
+  }
+  if (
+    value.settings.fontSize !== undefined &&
+    !inRange(value.settings.fontSize, 12, 24)
+  ) {
+    invalid('settings.fontSize is out of range');
+  }
+  if (
+    value.settings.fontChoice !== undefined &&
+    !allowedFontChoice(value.settings.fontChoice)
+  ) {
+    invalid('settings.fontChoice is not a supported font');
+  }
+  if (
+    value.settings.memberTerm !== undefined &&
+    !isValidTerm(value.settings.memberTerm)
+  ) {
+    invalid('settings.memberTerm is invalid');
+  }
+  if (
+    value.settings.systemTerm !== undefined &&
+    !isValidTerm(value.settings.systemTerm)
+  ) {
+    invalid('settings.systemTerm is invalid');
+  }
+  if (
+    value.settings.checkInReminders !== undefined &&
+    typeof value.settings.checkInReminders !== 'boolean'
+  ) {
+    invalid('settings.checkInReminders must be true or false');
+  }
+  if (
+    value.settings.checkInIntervalHours !== undefined &&
+    !inRange(value.settings.checkInIntervalHours, 1, 168)
+  ) {
+    invalid('settings.checkInIntervalHours is out of range');
+  }
+  if (
+    value.settings.checkInLastSeenAt !== undefined &&
+    !isTimestampOrEmpty(value.settings.checkInLastSeenAt)
+  ) {
+    invalid('settings.checkInLastSeenAt is invalid');
+  }
+  if (!value.systemProfile || typeof value.systemProfile !== 'object') {
+    invalid('systemProfile is missing');
+  }
+  if (typeof value.systemProfile.name !== 'string') {
+    invalid('systemProfile.name must be text');
+  }
+  if (value.systemProfile.name.length > maxProfileNameLength) {
+    invalid('systemProfile.name is too long');
+  }
+  if (typeof value.systemProfile.pronouns !== 'string') {
+    invalid('systemProfile.pronouns must be text');
+  }
+  if (value.systemProfile.pronouns.length > maxProfilePronounsLength) {
+    invalid('systemProfile.pronouns is too long');
+  }
+  if (typeof value.systemProfile.tag !== 'string') {
+    invalid('systemProfile.tag must be text');
+  }
+  if (value.systemProfile.tag.length > MAX_SYSTEM_TAG_LENGTH) {
+    invalid('systemProfile.tag is too long');
+  }
+  if (typeof value.systemProfile.description !== 'string') {
+    invalid('systemProfile.description must be text');
+  }
+  if (value.systemProfile.description.length > maxProfileTextLength) {
+    invalid('systemProfile.description is too long');
+  }
+  if (!isValidAvatarValue(value.systemProfile.avatarUrl)) {
+    invalid('systemProfile.avatarUrl is invalid');
+  }
+  if (!isHexColor(value.systemProfile.color)) {
+    invalid('systemProfile.color must be a hex color');
   }
 
   if (
@@ -450,6 +632,95 @@ export function validateState(value) {
     }
   }
 
+  if (value.profileTemplates !== undefined) {
+    if (!Array.isArray(value.profileTemplates)) {
+      throw new Error('The backup contains invalid profile templates.');
+    }
+    const templateIds = new Set();
+    for (const template of value.profileTemplates) {
+      if (
+        !template ||
+        typeof template.id !== 'string' ||
+        !template.id ||
+        typeof template.name !== 'string' ||
+        !template.name.trim() ||
+        template.name.length > maxTemplateNameLength ||
+        (template.color !== undefined && !isHexColor(template.color)) ||
+        (template.symbolColor !== undefined &&
+          !isHexColor(template.symbolColor)) ||
+        !profileLayouts.includes(template.layout) ||
+        !isValidAppearance(template.appearance) ||
+        templateIds.has(template.id)
+      ) {
+        throw new Error('The backup contains an invalid profile template.');
+      }
+      templateIds.add(template.id);
+    }
+    if (value.profileTemplates.length > maxTemplates) {
+      throw new Error('The backup contains too many profile templates.');
+    }
+  }
+
+  if (value.systemMap !== undefined) {
+    const map = value.systemMap;
+    if (
+      !map ||
+      typeof map !== 'object' ||
+      !Array.isArray(map.links) ||
+      (map.positions !== undefined && !Array.isArray(map.positions))
+    ) {
+      throw new Error('The backup contains an invalid system map.');
+    }
+    const linkIds = new Set();
+    const linkKeys = new Set();
+    for (const link of map.links) {
+      if (
+        !link ||
+        typeof link.id !== 'string' ||
+        !link.id ||
+        linkIds.has(link.id) ||
+        typeof link.from !== 'string' ||
+        typeof link.to !== 'string' ||
+        !memberIds.has(link.from) ||
+        !memberIds.has(link.to) ||
+        link.from === link.to ||
+        typeof link.label !== 'string' ||
+        link.label.length > maxMapLabelLength
+      ) {
+        throw new Error('The backup contains an invalid system map.');
+      }
+      const key =
+        link.from < link.to
+          ? `${link.from}|${link.to}`
+          : `${link.to}|${link.from}`;
+      if (linkKeys.has(key)) {
+        throw new Error('The backup contains an invalid system map.');
+      }
+      linkIds.add(link.id);
+      linkKeys.add(key);
+    }
+    if (map.links.length > maxMapLinks) {
+      throw new Error('The backup contains an invalid system map.');
+    }
+    const positionMembers = new Set();
+    for (const position of map.positions ?? []) {
+      if (
+        !position ||
+        typeof position.memberId !== 'string' ||
+        !memberIds.has(position.memberId) ||
+        positionMembers.has(position.memberId) ||
+        !inRange(position.x, 0, 100) ||
+        !inRange(position.y, 0, 100)
+      ) {
+        throw new Error('The backup contains an invalid system map.');
+      }
+      positionMembers.add(position.memberId);
+    }
+    if ((map.positions ?? []).length > maxMapNodes) {
+      throw new Error('The backup contains an invalid system map.');
+    }
+  }
+
   return value;
 }
 
@@ -490,6 +761,8 @@ function assertValidMember(member, memberIds) {
     !isHexColor(member.color) ||
     !isHexColor(member.symbolColor) ||
     !profileLayouts.includes(member.layout) ||
+    (member.templateId !== undefined &&
+      typeof member.templateId !== 'string') ||
     !isValidAppearance(member.appearance) ||
     !Array.isArray(member.fields) ||
     (member.notes !== undefined && typeof member.notes !== 'string') ||
@@ -543,7 +816,7 @@ function entryError(kind, index, error) {
 
 function assertValidEntries(entries, memberIds, kind) {
   const ids = new Set();
-  for (const entry of entries) {
+  entries.forEach((entry, index) => {
     if (
       !entry ||
       typeof entry.id !== 'string' ||
@@ -563,10 +836,12 @@ function assertValidEntries(entries, memberIds, kind) {
       (entry.updatedAt !== undefined && !isTimestampOrEmpty(entry.updatedAt)) ||
       ids.has(entry.id)
     ) {
-      throw new Error(`The backup contains an invalid ${kind} entry.`);
+      throw new Error(
+        `The backup contains an invalid ${kind} entry (${kind} ${index + 1}).`,
+      );
     }
     ids.add(entry.id);
-  }
+  });
 }
 
 function isParseable(value) {
@@ -579,6 +854,10 @@ function isParseable(value) {
 
 function isTimestampOrEmpty(value) {
   return value === '' || isParseable(value);
+}
+
+function nowMs(now) {
+  return now instanceof Date ? now.getTime() : Date.parse(now);
 }
 
 export function createMember(name, role) {
@@ -604,9 +883,10 @@ export function createMember(name, role) {
     archivedAt: '',
     deletedAt: '',
     symbol: memberSymbols[Math.floor(Math.random() * memberSymbols.length)],
-    symbolColor: defaultAccent,
+    symbolColor: '#090812',
     color: defaultAccent,
     layout: 'centered',
+    templateId: '',
     appearance: { ...defaultAppearance },
     fields: [],
   };
@@ -639,8 +919,8 @@ function normalizeTitle(title) {
   return value;
 }
 
-export function createLog(notes, tags = [], options = {}) {
-  const authors = normalizeAuthors([], options);
+function createEntry(notes, tags, authorIds, options) {
+  const authors = normalizeAuthors(authorIds, options);
   if (authors.length === 0) throw new Error('Choose at least one member.');
   return {
     id: createId(),
@@ -655,20 +935,12 @@ export function createLog(notes, tags = [], options = {}) {
   };
 }
 
+export function createLog(notes, tags = [], options = {}) {
+  return createEntry(notes, tags, [], options);
+}
+
 export function createJournal(notes, tags = [], authorIds = [], options = {}) {
-  const authors = normalizeAuthors(authorIds, options);
-  if (authors.length === 0) throw new Error('Choose at least one member.');
-  return {
-    id: createId(),
-    title: normalizeTitle(options.title),
-    timestamp: resolveTimestamp(options.timestamp),
-    updatedAt: '',
-    notes: String(notes ?? '').trim(),
-    tags: (Array.isArray(tags) ? tags : [])
-      .map((tag) => String(tag).trim())
-      .filter(Boolean),
-    linkedMemberIds: authors,
-  };
+  return createEntry(notes, tags, authorIds, options);
 }
 
 function resolveTimestamp(value) {
@@ -732,12 +1004,16 @@ function findMember(state, memberId) {
   );
 }
 
-function assertFrontableMember(state, memberId) {
+function assertFrontableMemberSafe(state, memberId) {
   const member = (state.members ?? []).find((m) => m.id === memberId);
-  if (!member || member.deletedAt) {
+  return Boolean(member && !member.deletedAt);
+}
+
+function assertFrontableMember(state, memberId) {
+  if (!assertFrontableMemberSafe(state, memberId)) {
     throw new Error('That member is not available.');
   }
-  return member;
+  return (state.members ?? []).find((m) => m.id === memberId);
 }
 
 export function reconcileFronting(state, nextIds, at) {
@@ -785,15 +1061,6 @@ export function setFront(state, memberId, at) {
   );
   const nextIds = current.includes(memberId) ? current : [...current, memberId];
   return reconcileFronting(state, nextIds, at);
-}
-
-function assertFrontableMemberSafe(state, memberId) {
-  const member = (state.members ?? []).find((m) => m.id === memberId);
-  return Boolean(member && !member.deletedAt);
-}
-
-export function addCoFront(state, memberId, at) {
-  return setFront(state, memberId, at);
 }
 
 export function switchFront(state, memberId, at) {
@@ -1103,11 +1370,11 @@ export function updateFrontSessionGroup(state, sessionId, updates) {
 }
 
 export function getFrontStats(state, now = new Date()) {
-  const nowMs = now instanceof Date ? now.getTime() : Date.parse(now);
+  const ms = nowMs(now);
   const active = (state.members ?? []).filter((member) => !member.deletedAt);
   const byId = new Map(active.map((member) => [member.id, member]));
   const totals = new Map();
-  const weekStart = new Date(nowMs);
+  const weekStart = new Date(ms);
   weekStart.setHours(0, 0, 0, 0);
   weekStart.setDate(weekStart.getDate() - 6);
   const weekStartMs = weekStart.getTime();
@@ -1126,8 +1393,8 @@ export function getFrontStats(state, now = new Date()) {
     if (!isParseable(session.startedAt)) continue;
     const start = Date.parse(session.startedAt);
     const end = Math.min(
-      nowMs,
-      isParseable(session.endedAt) ? Date.parse(session.endedAt) : nowMs,
+      ms,
+      isParseable(session.endedAt) ? Date.parse(session.endedAt) : ms,
     );
     const duration = Math.max(0, end - start);
     if (!byId.has(session.memberId)) continue;
@@ -1151,7 +1418,8 @@ export function getFrontStats(state, now = new Date()) {
   return { members, week };
 }
 
-export function getFrontEntries(state, memberId = null) {
+export function getFrontEntries(state, memberId = null, now = new Date()) {
+  const ms = nowMs(now);
   return (state.frontingSessions ?? [])
     .filter((session) => !memberId || session.memberId === memberId)
     .map((session) => ({
@@ -1160,9 +1428,8 @@ export function getFrontEntries(state, memberId = null) {
       durationMs: isParseable(session.startedAt)
         ? Math.max(
             0,
-            (isParseable(session.endedAt)
-              ? Date.parse(session.endedAt)
-              : Date.now()) - Date.parse(session.startedAt),
+            (isParseable(session.endedAt) ? Date.parse(session.endedAt) : ms) -
+              Date.parse(session.startedAt),
           )
         : null,
     }))
@@ -1181,7 +1448,7 @@ export function toggleFront(state, memberId, at) {
 }
 
 export function getFrontOverview(state, now = new Date()) {
-  const nowMs = now instanceof Date ? now.getTime() : Date.parse(now);
+  const ms = nowMs(now);
   const active = (state.members ?? []).filter((member) => !member.deletedAt);
   const byId = new Map(active.map((member) => [member.id, member]));
   const ongoing = (state.frontingMemberIds ?? [])
@@ -1199,7 +1466,7 @@ export function getFrontOverview(state, now = new Date()) {
         member,
         sessionId: session?.id ?? '',
         startedAt: session?.startedAt ?? '',
-        durationMs: startMs !== null ? Math.max(0, nowMs - startMs) : null,
+        durationMs: startMs !== null ? Math.max(0, ms - startMs) : null,
       };
     })
     .filter(Boolean);
@@ -1211,9 +1478,8 @@ export function getFrontOverview(state, now = new Date()) {
       durationMs: isParseable(session.startedAt)
         ? Math.max(
             0,
-            (isParseable(session.endedAt)
-              ? Date.parse(session.endedAt)
-              : nowMs) - Date.parse(session.startedAt),
+            (isParseable(session.endedAt) ? Date.parse(session.endedAt) : ms) -
+              Date.parse(session.startedAt),
           )
         : null,
     }))
@@ -1263,7 +1529,7 @@ export function formatDuration(ms) {
 }
 
 export function getFrontTimeline(state, memberId, now = new Date()) {
-  const nowMs = now instanceof Date ? now.getTime() : Date.parse(now);
+  const ms = nowMs(now);
   return (state.frontingSessions ?? [])
     .filter((session) => (memberId ? session.memberId === memberId : true))
     .map((session) => {
@@ -1280,7 +1546,7 @@ export function getFrontTimeline(state, memberId, now = new Date()) {
         endedAt: session.endedAt ?? '',
         ongoing: !session.endedAt,
         durationMs:
-          startMs !== null ? Math.max(0, (endMs ?? nowMs) - startMs) : null,
+          startMs !== null ? Math.max(0, (endMs ?? ms) - startMs) : null,
       };
     })
     .sort(
@@ -1332,6 +1598,230 @@ export function updateMemberProfile(
 
 export function updateMemberNotes(state, memberId, notes, at) {
   return updateMemberProfile(state, memberId, { notes }, 'you', at);
+}
+
+export function createProfileTemplate(
+  name,
+  {
+    layout = 'centered',
+    appearance,
+    color = defaultAccent,
+    symbolColor = '#090812',
+  } = {},
+) {
+  const trimmed = String(name ?? '')
+    .trim()
+    .slice(0, maxTemplateNameLength);
+  if (!trimmed) throw new Error('Enter a template name.');
+  return {
+    id: createId(),
+    name: trimmed,
+    color: colorOr(color, defaultAccent),
+    symbolColor: colorOr(symbolColor, '#090812'),
+    layout: profileLayouts.includes(layout) ? layout : 'centered',
+    appearance: migrateAppearance(appearance ?? defaultAppearance),
+  };
+}
+
+export function listProfileTemplates(state) {
+  return [
+    ...builtInProfileTemplates.map((template) => ({
+      ...template,
+      color: template.color ?? defaultAccent,
+      symbolColor: template.symbolColor ?? '#090812',
+      appearance: { ...template.appearance },
+    })),
+    ...(state?.profileTemplates ?? []).map((template) => ({
+      ...template,
+      color: template.color ?? defaultAccent,
+      symbolColor: template.symbolColor ?? '#090812',
+      appearance: { ...template.appearance },
+    })),
+  ];
+}
+
+export function findProfileTemplate(state, templateId) {
+  if (!templateId) return null;
+  return listProfileTemplates(state).find((t) => t.id === templateId) ?? null;
+}
+
+// Saves a custom template from a member's current layout + appearance,
+// or updates an existing custom template with the same id.
+export function saveProfileTemplate(state, template) {
+  const existing = (state.profileTemplates ?? []).find(
+    (entry) => entry.id === template?.id,
+  );
+  const normalized = migrateProfileTemplate({
+    ...template,
+    id: existing ? existing.id : createId(),
+  });
+  const next = [...(state.profileTemplates ?? [])];
+  const index = next.findIndex((entry) => entry.id === normalized.id);
+  if (index >= 0) next[index] = normalized;
+  else {
+    if (next.length >= maxTemplates) {
+      throw new Error('You can have at most 50 custom templates.');
+    }
+    next.push(normalized);
+  }
+  return { ...state, profileTemplates: next };
+}
+
+export function deleteProfileTemplate(state, templateId) {
+  return {
+    ...state,
+    profileTemplates: (state.profileTemplates ?? []).filter(
+      (entry) => entry.id !== templateId,
+    ),
+  };
+}
+
+// Applies a template's layout + appearance onto a member.
+export function applyProfileTemplate(state, memberId, templateId, at) {
+  const template = findProfileTemplate(state, templateId);
+  if (!template) throw new Error('That template is not available.');
+  return updateMemberProfile(
+    state,
+    memberId,
+    {
+      color: template.color ?? defaultAccent,
+      symbolColor: template.symbolColor ?? '#090812',
+      layout: template.layout,
+      appearance: { ...template.appearance },
+      templateId: template.id,
+    },
+    'you',
+    at,
+  );
+}
+
+// Clears the template link so the member keeps its current look as a
+// fully custom profile.
+export function clearProfileTemplate(state, memberId, at) {
+  return updateMemberProfile(state, memberId, { templateId: '' }, 'you', at);
+}
+
+// ---- System map: members as nodes, user-picked relationships as links ----
+
+// Position of a member's node on the map (percent coordinates, 0-100).
+// Generated deterministically from the member's place in the active list
+// unless the user has dragged the node somewhere else.
+export function getMemberMapPosition(state, memberId) {
+  const active = (state.members ?? []).filter((m) => !m.deletedAt);
+  const index = active.findIndex((m) => m.id === memberId);
+  if (index < 0) return { x: 50, y: 50 };
+  const count = Math.max(1, active.length);
+  if (count === 1) return { x: 50, y: 50 };
+  // Spread nodes around the board: 2 members sit left/right, more form
+  // a ring starting at the left edge going clockwise.
+  const angle = (index / count) * Math.PI * 2;
+  const radiusX = 32;
+  const radiusY = 30;
+  return {
+    x: Math.round(50 + Math.cos(angle) * radiusX),
+    y: Math.round(50 + Math.sin(angle) * radiusY),
+  };
+}
+
+// Absolute position of a member node: a stored override if present,
+// otherwise the generated ring position.
+export function getMapNodePosition(state, memberId) {
+  const stored = (state.systemMap?.positions ?? []).find(
+    (entry) => entry.memberId === memberId,
+  );
+  if (stored) return { x: stored.x, y: stored.y };
+  return getMemberMapPosition(state, memberId);
+}
+
+function memberExists(state, memberId) {
+  return (
+    (state.members ?? []).some((m) => m.id === memberId && !m.deletedAt) ||
+    (state.archivedMembers ?? []).some((m) => m.id === memberId)
+  );
+}
+
+// Records where the user dragged a member's node.
+export function setMapNodePosition(state, memberId, x, y) {
+  if (!memberExists(state, memberId)) {
+    throw new Error('That member is not available.');
+  }
+  if (!inRange(x, 0, 100) || !inRange(y, 0, 100)) {
+    throw new Error('Position must be between 0 and 100.');
+  }
+  const map = state.systemMap ?? { links: [], positions: [] };
+  const positions = [...(map.positions ?? [])];
+  const index = positions.findIndex((entry) => entry.memberId === memberId);
+  const next = { memberId, x: Math.round(x), y: Math.round(y) };
+  if (index >= 0) positions[index] = next;
+  else positions.push(next);
+  return { ...state, systemMap: { ...map, positions } };
+}
+
+// Connects two members with a labelled relationship (e.g. "protects").
+export function addMemberLink(state, fromMemberId, toMemberId, label = '') {
+  const map = state.systemMap ?? { links: [], positions: [] };
+  if (fromMemberId === toMemberId) {
+    throw new Error('Pick two different members.');
+  }
+  if (!memberExists(state, fromMemberId) || !memberExists(state, toMemberId)) {
+    throw new Error('Pick two members on the map.');
+  }
+  const key = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+  if (
+    map.links.some(
+      (link) => key(link.from, link.to) === key(fromMemberId, toMemberId),
+    )
+  ) {
+    throw new Error('Those members are already connected.');
+  }
+  if (map.links.length >= maxMapLinks) {
+    throw new Error('The system map has too many connections.');
+  }
+  return {
+    ...state,
+    systemMap: {
+      ...map,
+      links: [
+        ...map.links,
+        {
+          id: createId(),
+          from: fromMemberId,
+          to: toMemberId,
+          label: String(label ?? '')
+            .trim()
+            .slice(0, maxMapLabelLength),
+        },
+      ],
+    },
+  };
+}
+
+export function updateMemberLink(state, linkId, label) {
+  const map = state.systemMap ?? { links: [], positions: [] };
+  let found = false;
+  const links = map.links.map((link) => {
+    if (link.id !== linkId) return link;
+    found = true;
+    return {
+      ...link,
+      label: String(label ?? '')
+        .trim()
+        .slice(0, maxMapLabelLength),
+    };
+  });
+  if (!found) throw new Error('That connection is not available.');
+  return { ...state, systemMap: { ...map, links } };
+}
+
+export function removeMemberLink(state, linkId) {
+  const map = state.systemMap ?? { links: [], positions: [] };
+  return {
+    ...state,
+    systemMap: {
+      ...map,
+      links: map.links.filter((link) => link.id !== linkId),
+    },
+  };
 }
 
 export function togglePinned(state, memberId) {
@@ -1499,13 +1989,24 @@ export function permanentlyDeleteMember(state, memberId) {
           ? { ...session, groupId: undefined }
           : session;
       }),
+    systemMap: state.systemMap
+      ? {
+          ...state.systemMap,
+          links: (state.systemMap.links ?? []).filter(
+            (link) => link.from !== memberId && link.to !== memberId,
+          ),
+          positions: (state.systemMap.positions ?? []).filter(
+            (entry) => entry.memberId !== memberId,
+          ),
+        }
+      : state.systemMap,
   };
 }
 
 export function getMemberStats(state, memberId, now = new Date()) {
   const member = findMember(state, memberId);
   if (!member) throw new Error('That member is not available.');
-  const nowMs = now instanceof Date ? now.getTime() : Date.parse(now);
+  const ms = nowMs(now);
   const logs = (state.logs ?? []).filter((log) =>
     (log.linkedMemberIds ?? []).includes(memberId),
   );
@@ -1529,9 +2030,7 @@ export function getMemberStats(state, memberId, now = new Date()) {
   );
   const frontMs = sessions.reduce((sum, session) => {
     if (!isParseable(session.startedAt)) return sum;
-    const end = isParseable(session.endedAt)
-      ? Date.parse(session.endedAt)
-      : nowMs;
+    const end = isParseable(session.endedAt) ? Date.parse(session.endedAt) : ms;
     return sum + Math.max(0, end - Date.parse(session.startedAt));
   }, 0);
   return {
@@ -1577,14 +2076,17 @@ export function searchJournals(state, query) {
       m,
     ]),
   );
-  return journals.filter((journal) => {
+  const results = [];
+  const toLocaleDateString = Date.prototype.toLocaleDateString;
+  for (const journal of journals) {
+    if (results.length >= 5) break;
     const linked = (journal.linkedMemberIds ?? [])
       .map((id) => byId.get(id))
       .filter(Boolean);
     const date = new Date(journal.timestamp);
     let localLong = '';
     try {
-      localLong = date.toLocaleDateString([], {
+      localLong = toLocaleDateString.call(date, [], {
         month: 'long',
         day: 'numeric',
         year: 'numeric',
@@ -1606,8 +2108,9 @@ export function searchJournals(state, query) {
       .filter(Boolean)
       .join(' ')
       .toLowerCase();
-    return terms.every((term) => haystack.includes(term));
-  });
+    if (terms.every((term) => haystack.includes(term))) results.push(journal);
+  }
+  return results;
 }
 
 export function sortJournals(journals, memberById, sort = 'newest') {
@@ -2186,12 +2689,31 @@ export function pushUndo(past, snapshot, limit = UNDO_LIMIT) {
   return [...(past ?? []), snapshot].slice(-cap);
 }
 
-export const pushUndoSnapshot = pushUndo;
-
 export function popUndo(past) {
   const list = past ?? [];
   if (list.length === 0) return { snapshot: null, past: [] };
   return { snapshot: list.at(-1), past: list.slice(0, -1) };
+}
+
+export function getGreeting(settings, systemName, now = new Date()) {
+  const name =
+    (typeof systemName === 'string' && systemName.trim()) ||
+    (typeof settings?.systemTerm === 'string' && settings.systemTerm.trim()) ||
+    'your system';
+  const custom =
+    typeof settings?.customGreeting === 'string'
+      ? settings.customGreeting.trim()
+      : '';
+  if (custom) return { line1: custom, line2: name };
+  const at = now instanceof Date ? now : new Date(now);
+  const hour = Number.isNaN(at.getTime()) ? 12 : at.getHours();
+  const line1 =
+    hour < 12
+      ? 'Good morning,'
+      : hour < 18
+        ? 'Good afternoon,'
+        : 'Good evening,';
+  return { line1, line2: name };
 }
 
 export function getCheckInStatus(state, now = new Date()) {
@@ -2223,10 +2745,10 @@ export function getCheckInStatus(state, now = new Date()) {
     };
   }
   const nextDueMs = Date.parse(seen) + intervalHours * 3600000;
-  const nowMs = now instanceof Date ? now.getTime() : Date.parse(now);
+  const ms = nowMs(now);
   return {
     enabled: true,
-    due: nowMs >= nextDueMs,
+    due: ms >= nextDueMs,
     lastActivityAt,
     nextDueAt: new Date(nextDueMs).toISOString(),
     intervalHours,
@@ -2243,18 +2765,18 @@ export function dismissCheckIn(state, at) {
   };
 }
 
+const pad2 = (n) => String(n).padStart(2, '0');
+
 export function localDayKey(timestamp) {
   if (!isParseable(timestamp)) return '';
   const date = new Date(timestamp);
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
 }
 
 export function toLocalInputValue(value) {
   if (!isParseable(value)) return '';
   const date = new Date(value);
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}T${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
 }
 
 export function fromLocalInputValue(value) {
@@ -2322,11 +2844,10 @@ function migrateMember(member) {
       ? (src.deletedAt ?? '')
       : '',
     symbol: memberSymbols.includes(src.symbol) ? src.symbol : '✦',
-    symbolColor: validHexColor.test(src.symbolColor ?? '')
-      ? src.symbolColor
-      : defaultAccent,
-    color: validHexColor.test(src.color ?? '') ? src.color : defaultAccent,
+    symbolColor: colorOr(src.symbolColor, '#090812'),
+    color: colorOr(src.color, defaultAccent),
     layout: profileLayouts.includes(src.layout) ? src.layout : 'centered',
+    templateId: typeof src.templateId === 'string' ? src.templateId : '',
     appearance: migrateAppearance(src.appearance),
     fields: Array.isArray(src.fields) ? src.fields.map(migrateField) : [],
   };
@@ -2443,6 +2964,10 @@ function migrateSettings(settings) {
   const value = settings && typeof settings === 'object' ? settings : {};
   return {
     accent: isHexColor(value.accent) ? value.accent : defaultAccent,
+    customGreeting:
+      typeof value.customGreeting === 'string'
+        ? value.customGreeting.slice(0, 60)
+        : '',
     darkMode: value.darkMode !== false,
     highContrast: value.highContrast === true,
     fontSize: inRange(value.fontSize, 12, 24) ? value.fontSize : 16,
@@ -2475,7 +3000,7 @@ function migrateSystemProfile(profile) {
     tag: clean(value.tag, MAX_SYSTEM_TAG_LENGTH),
     description: clean(value.description, maxProfileTextLength),
     avatarUrl: cleanAvatarValue(value.avatarUrl),
-    color: isHexColor(value.color) ? value.color : defaultAccent,
+    color: colorOr(value.color, defaultAccent),
   };
 }
 
@@ -2483,65 +3008,121 @@ function createId() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+function colorOr(value, fallback) {
+  return isHexColor(value) ? value : fallback;
+}
+
+function rangeOr(value, min, max, fallback) {
+  return inRange(value, min, max) ? value : fallback;
+}
+
 function migrateAppearance(value) {
   const appearance = value && typeof value === 'object' ? value : {};
+  const defaults = defaultAppearance;
   return {
-    backgroundColor: validHexColor.test(appearance.backgroundColor ?? '')
-      ? appearance.backgroundColor
-      : defaultAppearance.backgroundColor,
-    surfaceColor: validHexColor.test(appearance.surfaceColor ?? '')
-      ? appearance.surfaceColor
-      : defaultAppearance.surfaceColor,
-    textColor: validHexColor.test(appearance.textColor ?? '')
-      ? appearance.textColor
-      : defaultAppearance.textColor,
-    mutedColor: validHexColor.test(appearance.mutedColor ?? '')
-      ? appearance.mutedColor
-      : defaultAppearance.mutedColor,
-    nameColor: validHexColor.test(appearance.nameColor ?? '')
-      ? appearance.nameColor
-      : defaultAppearance.nameColor,
-    roleColor: validHexColor.test(appearance.roleColor ?? '')
-      ? appearance.roleColor
-      : defaultAppearance.roleColor,
-    avatarSize: inRange(appearance.avatarSize, 48, 240)
-      ? appearance.avatarSize
-      : defaultAppearance.avatarSize,
-    nameSize: inRange(appearance.nameSize, 12, 48)
-      ? appearance.nameSize
-      : defaultAppearance.nameSize,
-    roleSize: inRange(appearance.roleSize, 8, 32)
-      ? appearance.roleSize
-      : defaultAppearance.roleSize,
-    spacing: inRange(appearance.spacing, 0, 48)
-      ? appearance.spacing
-      : defaultAppearance.spacing,
+    backgroundColor: colorOr(
+      appearance.backgroundColor,
+      defaults.backgroundColor,
+    ),
+    surfaceColor: colorOr(appearance.surfaceColor, defaults.surfaceColor),
+    textColor: colorOr(appearance.textColor, defaults.textColor),
+    mutedColor: colorOr(appearance.mutedColor, defaults.mutedColor),
+    nameColor: colorOr(appearance.nameColor, defaults.nameColor),
+    roleColor: colorOr(appearance.roleColor, defaults.roleColor),
+    avatarSize: rangeOr(appearance.avatarSize, 48, 240, defaults.avatarSize),
+    nameSize: rangeOr(appearance.nameSize, 12, 48, defaults.nameSize),
+    roleSize: rangeOr(appearance.roleSize, 8, 32, defaults.roleSize),
+    spacing: rangeOr(appearance.spacing, 0, 48, defaults.spacing),
   };
 }
 
 function migrateField(field) {
   const src = field && typeof field === 'object' ? field : {};
   const style = src.style && typeof src.style === 'object' ? src.style : {};
+  const defaults = defaultFieldStyle;
   return {
     id: typeof src.id === 'string' ? src.id : '',
     label: typeof src.label === 'string' ? src.label : '',
     value: typeof src.value === 'string' ? src.value : '',
     style: {
-      color: validHexColor.test(style.color ?? '')
-        ? style.color
-        : defaultFieldStyle.color,
-      backgroundColor: validHexColor.test(style.backgroundColor ?? '')
-        ? style.backgroundColor
-        : defaultFieldStyle.backgroundColor,
-      fontSize: inRange(style.fontSize, 10, 48)
-        ? style.fontSize
-        : defaultFieldStyle.fontSize,
+      color: colorOr(style.color, defaults.color),
+      backgroundColor: colorOr(style.backgroundColor, defaults.backgroundColor),
+      fontSize: rangeOr(style.fontSize, 10, 48, defaults.fontSize),
       width: style.width === 'half' ? 'half' : 'full',
-      minHeight: inRange(style.minHeight, 48, 500)
-        ? style.minHeight
-        : defaultFieldStyle.minHeight,
+      minHeight: rangeOr(style.minHeight, 48, 500, defaults.minHeight),
     },
   };
+}
+
+function migrateProfileTemplate(template) {
+  const src = template && typeof template === 'object' ? template : {};
+  const name =
+    typeof src.name === 'string'
+      ? src.name.trim().slice(0, maxTemplateNameLength)
+      : '';
+  return {
+    id: typeof src.id === 'string' && src.id ? src.id : createId(),
+    name: name || 'Untitled template',
+    color: colorOr(src.color, defaultAccent),
+    symbolColor: colorOr(src.symbolColor, '#090812'),
+    layout: profileLayouts.includes(src.layout) ? src.layout : 'centered',
+    appearance: migrateAppearance(src.appearance),
+  };
+}
+
+function migrateProfileTemplates(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const result = [];
+  for (const entry of raw) {
+    const template = migrateProfileTemplate(entry);
+    if (seen.has(template.id)) continue;
+    seen.add(template.id);
+    result.push(template);
+    if (result.length >= maxTemplates) break;
+  }
+  return result;
+}
+
+function migrateSystemMap(raw, knownIds) {
+  const value = raw && typeof raw === 'object' ? raw : {};
+  const links = [];
+  const seenLinkKeys = new Set();
+  for (const entry of Array.isArray(value.links) ? value.links : []) {
+    const src = entry && typeof entry === 'object' ? entry : {};
+    const from = typeof src.from === 'string' ? src.from : '';
+    const to = typeof src.to === 'string' ? src.to : '';
+    if (!knownIds.has(from) || !knownIds.has(to) || from === to) continue;
+    const key = from < to ? `${from}|${to}` : `${to}|${from}`;
+    if (seenLinkKeys.has(key)) continue;
+    seenLinkKeys.add(key);
+    links.push({
+      id: typeof src.id === 'string' && src.id ? src.id : createId(),
+      from,
+      to,
+      label:
+        typeof src.label === 'string'
+          ? src.label.trim().slice(0, maxMapLabelLength)
+          : '',
+    });
+    if (links.length >= maxMapLinks) break;
+  }
+  const positions = [];
+  const seenPositionIds = new Set();
+  for (const entry of Array.isArray(value.positions) ? value.positions : []) {
+    const src = entry && typeof entry === 'object' ? entry : {};
+    const memberId = typeof src.memberId === 'string' ? src.memberId : '';
+    if (!knownIds.has(memberId) || seenPositionIds.has(memberId)) continue;
+    if (!inRange(src.x, 0, 100) || !inRange(src.y, 0, 100)) continue;
+    seenPositionIds.add(memberId);
+    positions.push({
+      memberId,
+      x: Math.round(src.x),
+      y: Math.round(src.y),
+    });
+    if (positions.length >= maxMapNodes) break;
+  }
+  return { links, positions };
 }
 
 function isValidAppearance(value) {
@@ -2605,11 +3186,14 @@ export function getContrastRatio(foreground, background) {
 
 export function getReadableAccent(color, isLight) {
   const luminance = hexToRelativeLuminance(color);
-  if (luminance === null) return color;
-  if (isLight) {
-    return luminance > 0.35 ? '#302a43' : color;
-  }
-  return luminance < 0.25 ? '#ffffff' : color;
+  if (luminance === null) return isLight ? '#302a43' : '#ffffff';
+  const whiteContrast = getContrastRatio('#ffffff', color) ?? 0;
+  const darkContrast = getContrastRatio('#171525', color) ?? 0;
+  if (whiteContrast >= 4.5 && whiteContrast >= darkContrast) return '#ffffff';
+  if (darkContrast >= 4.5) return '#171525';
+  // For colors too bright for either endpoint, use whichever endpoint has the
+  // better contrast, guaranteeing a deterministic and maximized foreground.
+  return whiteContrast >= darkContrast ? '#ffffff' : '#171525';
 }
 
 export function getContrastWarning(
@@ -2785,6 +3369,143 @@ export function hashPin(pin, salt) {
     value = sha256Hex(value);
   }
   return value;
+}
+
+const pinPattern = /^\d{4,12}$/;
+const minPasswordLength = 6;
+const maxPasswordLength = 64;
+
+// Canonical form of a lock secret: digits-only PINs are used as-is;
+// anything else is trimmed so leading/trailing spaces never matter.
+export function normalizeLockSecret(secret) {
+  const value = String(secret ?? '');
+  return pinPattern.test(value) ? value : value.trim();
+}
+
+// The app lock accepts either a 4-12 digit PIN or a text password of at
+// least 6 characters (spaces allowed, trimmed at the ends).
+export function validateLockSecret(secret) {
+  const value = String(secret ?? '');
+  if (pinPattern.test(value)) return { valid: true, kind: 'pin' };
+  const trimmed = value.trim();
+  if (trimmed.length < minPasswordLength) {
+    return {
+      valid: false,
+      kind: 'password',
+      error:
+        'Enter a PIN of 4 to 12 digits, or a password of at least 6 characters.',
+    };
+  }
+  if (trimmed.length > maxPasswordLength) {
+    return {
+      valid: false,
+      kind: 'password',
+      error: `Passwords can be at most ${maxPasswordLength} characters.`,
+    };
+  }
+  return { valid: true, kind: 'password' };
+}
+
+// Deterministic JSON with sorted object keys, so a backup checksum does
+// not depend on key order in the file.
+export function stableStringify(value) {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value) ?? 'null';
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((entry) => stableStringify(entry)).join(',')}]`;
+  }
+  const keys = Object.keys(value).sort();
+  return `{${keys
+    .map((key) => `${JSON.stringify(key)}:${stableStringify(value[key])}`)
+    .join(',')}}`;
+}
+
+export function backupChecksum(state) {
+  return sha256Hex(stableStringify(state));
+}
+
+function backupCounts(payload) {
+  return {
+    members: Array.isArray(payload?.members) ? payload.members.length : 0,
+    archivedMembers: Array.isArray(payload?.archivedMembers)
+      ? payload.archivedMembers.length
+      : 0,
+    journals: Array.isArray(payload?.journals) ? payload.journals.length : 0,
+    frontingSessions: Array.isArray(payload?.frontingSessions)
+      ? payload.frontingSessions.length
+      : 0,
+  };
+}
+
+// Builds the full backup file payload: the state plus metadata and an
+// integrity checksum. The checksum covers the state only, so it can be
+// verified on import regardless of metadata changes.
+export function buildBackupPayload(
+  state,
+  {
+    appVersion = '',
+    platform = '',
+    exportedAt = new Date().toISOString(),
+  } = {},
+) {
+  const payload = { ...state };
+  delete payload.exportedAt;
+  delete payload.backupMeta;
+  return {
+    ...payload,
+    exportedAt,
+    backupMeta: {
+      appVersion: String(appVersion),
+      platform: String(platform),
+      schemaVersion: payload.version ?? 3,
+      exportedAt,
+      counts: backupCounts(payload),
+      checksum: backupChecksum(payload),
+    },
+  };
+}
+
+// True when the payload carries a checksum and it matches, false when it
+// carries one that does not match, null when there is no checksum.
+export function verifyBackupChecksum(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const expected = raw.backupMeta?.checksum;
+  if (typeof expected !== 'string' || !expected) return null;
+  const { exportedAt: _exportedAt, backupMeta: _backupMeta, ...payload } = raw;
+  return backupChecksum(payload) === expected;
+}
+
+// Privacy-safe diagnostics for bug reports: counts, sizes, and settings
+// shape only — never names, notes, or any user text.
+export function buildDiagnostics(
+  state,
+  {
+    appVersion = '',
+    platform = '',
+    exportedAt = new Date().toISOString(),
+  } = {},
+) {
+  return {
+    kind: 'stellarlink-diagnostics',
+    appVersion: String(appVersion),
+    platform: String(platform),
+    exportedAt,
+    schemaVersion: state?.version ?? null,
+    counts: backupCounts(state),
+    storage: { stateBytes: JSON.stringify(state ?? {}).length },
+    settings: {
+      darkMode: state?.settings?.darkMode === true,
+      highContrast: state?.settings?.highContrast === true,
+      accent: state?.settings?.accent ?? null,
+      fontSize: state?.settings?.fontSize ?? null,
+      fontChoice: state?.settings?.fontChoice ?? null,
+      memberTerm: state?.settings?.memberTerm ?? null,
+      systemTerm: state?.settings?.systemTerm ?? null,
+      checkInReminders: state?.settings?.checkInReminders === true,
+      customGreetingSet: Boolean(state?.settings?.customGreeting),
+    },
+  };
 }
 
 function simplyPluralUnwrap(raw) {

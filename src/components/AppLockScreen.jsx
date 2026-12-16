@@ -5,11 +5,11 @@ export function AppLockScreen({ onUnlock, systemName }) {
   const [error, setError] = useState('');
   function submit(event) {
     event.preventDefault();
-    if (onUnlock(pin)) {
+    if (onUnlock(pin.trim() || pin)) {
       setPin('');
       setError('');
     } else {
-      setError('Incorrect PIN. Try again.');
+      setError('Incorrect PIN or password. Try again.');
       setPin('');
     }
   }
@@ -21,18 +21,17 @@ export function AppLockScreen({ onUnlock, systemName }) {
         </span>
         <h1>{systemName}</h1>
         <p className="muted">
-          Stellarlink is locked. Enter your PIN to continue.
+          Stellarlink is locked. Enter your PIN or password to continue.
         </p>
         <label className="app-lock-field">
-          <span>PIN</span>
+          <span>PIN or password</span>
           <input
             type="password"
-            inputMode="numeric"
             autoComplete="current-password"
             autoFocus
             value={pin}
             onChange={(event) => setPin(event.target.value)}
-            aria-label="App PIN"
+            aria-label="App PIN or password"
           />
         </label>
         {error && (
