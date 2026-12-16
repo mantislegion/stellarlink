@@ -4,9 +4,8 @@ export const LEGACY_STORAGE_KEYS = [
   'stellarlink.data.v1',
 ];
 
-export const memberSymbols = ['✦', '☾', '◈', '✿', '❋', '☼'];
-export const frontingModes = ['single', 'multiple'];
-export const UNDO_LIMIT = 20;
+const memberSymbols = ['✦', '☾', '◈', '✿', '❋', '☼'];
+const UNDO_LIMIT = 20;
 export const MAX_BACKUP_BYTES = 25 * 1024 * 1024;
 export const MAX_IMPORT_MEMBERS = 10000;
 export const MAX_IMPORT_ENTRIES = 100000;
@@ -19,6 +18,16 @@ export const fontChoices = [
 ];
 const maxTermLength = 24;
 const maxProfileNameLength = 120;
+const maxProfilePronounsLength = 80;
+const maxAvatarUrlLength = 2048;
+export const MAX_AVATAR_DATA_LENGTH = 800000;
+const maxEntryTitleLength = 120;
+const maxSessionNoteLength = 280;
+const maxSessionTags = 10;
+const maxSessionTagLength = 40;
+const maxMemberStatusLength = 80;
+const maxMemberMoodLength = 16;
+const maxMemberEnergyLength = 24;
 const maxProfileTextLength = 400;
 export const profileLayouts = ['centered', 'compact', 'banner', 'canvas'];
 export const profileColors = [
@@ -46,6 +55,45 @@ const defaultAccent = '#895bfa';
 const validHexColor = /^#[\da-f]{6}$/i;
 const isHexColor = (value) =>
   typeof value === 'string' && validHexColor.test(value);
+const dataImagePrefix = /^data:image\/[a-z0-9.+-]+;base64,/i;
+export function isValidAvatarValue(value) {
+  if (typeof value !== 'string') return false;
+  if (value === '') return true;
+  if (dataImagePrefix.test(value))
+    return value.length <= MAX_AVATAR_DATA_LENGTH;
+  return value.length <= maxAvatarUrlLength;
+}
+function cleanAvatarValue(value) {
+  return typeof value === 'string' && isValidAvatarValue(value) ? value : '';
+}
+function normalizeSessionTags(tags) {
+  const seen = new Set();
+  const result = [];
+  for (const raw of Array.isArray(tags) ? tags : []) {
+    const tag = String(raw ?? '')
+      .trim()
+      .slice(0, maxSessionTagLength);
+    if (!tag) continue;
+    const key = tag.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(tag);
+    if (result.length >= maxSessionTags) break;
+  }
+  return result;
+}
+function normalizeSessionMeta(meta) {
+  const source = meta && typeof meta === 'object' ? meta : {};
+  const note =
+    typeof source.note === 'string'
+      ? source.note.trim().slice(0, maxSessionNoteLength)
+      : '';
+  return {
+    note,
+    tags: normalizeSessionTags(source.tags),
+    approximate: source.approximate === true,
+  };
+}
 const defaultAppearance = {
   backgroundColor: '#090812',
   surfaceColor: '#171524',
@@ -91,7 +139,6 @@ export function createInitialState() {
       fontChoice: 'system-ui',
       memberTerm: 'member',
       systemTerm: 'system',
-      frontingMode: 'multiple',
       checkInReminders: false,
       checkInIntervalHours: 24,
       checkInLastSeenAt: '',
@@ -116,22 +163,17 @@ export function migrateState(value) {
   if (!value || typeof value !== 'object') {
     throw new Error('This file is not a valid Stellarlink backup.');
   }
-  if (
-    Array.isArray(value.members) &&
-    Array.isArray(value.logs) &&
-    (value.members.length > MAX_IMPORT_MEMBERS ||
-      value.logs.length > MAX_IMPORT_ENTRIES ||
-      (Array.isArray(value.journals) &&
-        value.journals.length > MAX_IMPORT_ENTRIES) ||
-      (Array.isArray(value.frontingSessions) &&
-        value.frontingSessions.length > MAX_IMPORT_ENTRIES))
-  ) {
-    throw new Error('This backup is too large to import.');
-  }
-  if (
-    Array.isArray(value.members) &&
-    value.members.length > MAX_IMPORT_MEMBERS
-  ) {
+  const overMemberCap =
+    (Array.isArray(value.members) ? value.members.length : 0) +
+      (Array.isArray(value.archivedMembers)
+        ? value.archivedMembers.length
+        : 0) >
+    MAX_IMPORT_MEMBERS;
+  const overEntryCap = ['logs', 'journals', 'frontingSessions'].some(
+    (key) =>
+      Array.isArray(value[key]) && value[key].length > MAX_IMPORT_ENTRIES,
+  );
+  if (overMemberCap || overEntryCap) {
     throw new Error('This backup is too large to import.');
   }
   if (value.version === 3) {
@@ -147,7 +189,13 @@ export function migrateState(value) {
     });
     const archivedMembers = (
       Array.isArray(value.archivedMembers) ? value.archivedMembers : []
-    ).map(migrateMember);
+    ).map((member, index) => {
+      try {
+        return migrateMember(member);
+      } catch {
+        throw memberError(member, members.length + index);
+      }
+    });
     const knownIds = new Set(
       [...members, ...archivedMembers].map((member) => member.id),
     );
@@ -194,9 +242,9 @@ export function migrateState(value) {
         )
         .map((session) => session.memberId),
     );
-    const allowedFronters = frontingMemberIds
-      .filter((id) => openForFronters.has(id))
-      .slice(0, settings.frontingMode === 'single' ? 1 : undefined);
+    const allowedFronters = frontingMemberIds.filter((id) =>
+      openForFronters.has(id),
+    );
     const allowedSet = new Set(allowedFronters);
     const sessions = frontingSessions.map((session) =>
       !session.endedAt && !allowedSet.has(session.memberId)
@@ -246,7 +294,9 @@ export function migrateState(value) {
         log &&
         typeof log === 'object' &&
         (value.version !== 1 || !starterLogIds.has(log.id)) &&
-        memberIds.has(log.memberId),
+        (memberIds.has(log.memberId) ||
+          (Array.isArray(log.linkedMemberIds) &&
+            log.linkedMemberIds.some((id) => memberIds.has(id)))),
     )
     .map((log) => migrateEntry(log, memberIds));
 
@@ -294,8 +344,6 @@ export function validateState(value) {
       !isValidTerm(value.settings.memberTerm)) ||
     (value.settings.systemTerm !== undefined &&
       !isValidTerm(value.settings.systemTerm)) ||
-    (value.settings.frontingMode !== undefined &&
-      !frontingModes.includes(value.settings.frontingMode)) ||
     (value.settings.checkInReminders !== undefined &&
       typeof value.settings.checkInReminders !== 'boolean') ||
     (value.settings.checkInIntervalHours !== undefined &&
@@ -306,14 +354,24 @@ export function validateState(value) {
     typeof value.systemProfile.name !== 'string' ||
     value.systemProfile.name.length > maxProfileNameLength ||
     typeof value.systemProfile.pronouns !== 'string' ||
+    value.systemProfile.pronouns.length > maxProfilePronounsLength ||
     typeof value.systemProfile.tag !== 'string' ||
     value.systemProfile.tag.length > MAX_SYSTEM_TAG_LENGTH ||
     typeof value.systemProfile.description !== 'string' ||
     value.systemProfile.description.length > maxProfileTextLength ||
-    typeof value.systemProfile.avatarUrl !== 'string' ||
+    !isValidAvatarValue(value.systemProfile.avatarUrl) ||
     !isHexColor(value.systemProfile.color)
   ) {
     throw new Error('This file is not a valid Stellarlink backup.');
+  }
+
+  if (
+    value.members.length + value.archivedMembers.length > MAX_IMPORT_MEMBERS ||
+    value.logs.length > MAX_IMPORT_ENTRIES ||
+    value.journals.length > MAX_IMPORT_ENTRIES ||
+    (value.frontingSessions ?? []).length > MAX_IMPORT_ENTRIES
+  ) {
+    throw new Error('This backup is too large to import.');
   }
 
   const memberIds = new Set();
@@ -350,6 +408,18 @@ export function validateState(value) {
         !memberIds.has(session.memberId) ||
         (session.groupId !== undefined &&
           typeof session.groupId !== 'string') ||
+        (session.note !== undefined &&
+          (typeof session.note !== 'string' ||
+            session.note.length > maxSessionNoteLength)) ||
+        (session.tags !== undefined &&
+          (!Array.isArray(session.tags) ||
+            session.tags.length > maxSessionTags ||
+            !session.tags.every(
+              (tag) =>
+                typeof tag === 'string' && tag.length <= maxSessionTagLength,
+            ))) ||
+        (session.approximate !== undefined &&
+          typeof session.approximate !== 'boolean') ||
         !isTimestampOrEmpty(session.startedAt) ||
         !isTimestampOrEmpty(session.endedAt) ||
         (isParseable(session.startedAt) &&
@@ -424,6 +494,16 @@ function assertValidMember(member, memberIds) {
     !Array.isArray(member.fields) ||
     (member.notes !== undefined && typeof member.notes !== 'string') ||
     (member.pronouns !== undefined && typeof member.pronouns !== 'string') ||
+    (member.status !== undefined &&
+      (typeof member.status !== 'string' ||
+        member.status.length > maxMemberStatusLength)) ||
+    (member.mood !== undefined &&
+      (typeof member.mood !== 'string' ||
+        member.mood.length > maxMemberMoodLength)) ||
+    (member.energy !== undefined &&
+      (typeof member.energy !== 'string' ||
+        member.energy.length > maxMemberEnergyLength)) ||
+    (member.avatarUrl !== undefined && !isValidAvatarValue(member.avatarUrl)) ||
     (member.birthday !== undefined && typeof member.birthday !== 'string') ||
     (member.archived !== undefined && typeof member.archived !== 'boolean') ||
     (member.archivedAt !== undefined &&
@@ -467,24 +547,20 @@ function assertValidEntries(entries, memberIds, kind) {
     if (
       !entry ||
       typeof entry.id !== 'string' ||
-      typeof entry.memberId !== 'string' ||
-      !memberIds.has(entry.memberId) ||
+      !Array.isArray(entry.linkedMemberIds) ||
+      entry.linkedMemberIds.length === 0 ||
+      !entry.linkedMemberIds.every(
+        (id) => typeof id === 'string' && memberIds.has(id),
+      ) ||
+      (entry.title !== undefined &&
+        (typeof entry.title !== 'string' ||
+          entry.title.length > maxEntryTitleLength)) ||
       typeof entry.timestamp !== 'string' ||
       Number.isNaN(Date.parse(entry.timestamp)) ||
       typeof entry.notes !== 'string' ||
       !Array.isArray(entry.tags) ||
       !entry.tags.every((tag) => typeof tag === 'string') ||
-      (entry.frontingSnapshot !== undefined &&
-        (!Array.isArray(entry.frontingSnapshot) ||
-          !entry.frontingSnapshot.every(
-            (id) => typeof id === 'string' && memberIds.has(id),
-          ))) ||
       (entry.updatedAt !== undefined && !isTimestampOrEmpty(entry.updatedAt)) ||
-      (entry.linkedMemberIds !== undefined &&
-        (!Array.isArray(entry.linkedMemberIds) ||
-          !entry.linkedMemberIds.every(
-            (id) => typeof id === 'string' && memberIds.has(id),
-          ))) ||
       ids.has(entry.id)
     ) {
       throw new Error(`The backup contains an invalid ${kind} entry.`);
@@ -516,6 +592,10 @@ export function createMember(name, role) {
     pronouns: '',
     birthday: '',
     notes: '',
+    status: '',
+    mood: '',
+    energy: '',
+    avatarUrl: '',
     pinned: false,
     createdAt: ts,
     updatedAt: ts,
@@ -543,35 +623,51 @@ export function createProfileField(label, value = '') {
   };
 }
 
-export function createLog(memberId, notes, tags = [], options = {}) {
-  if (!memberId) throw new Error('Choose who is fronting.');
+function normalizeAuthors(authorIds, options) {
+  const ids = [
+    ...(Array.isArray(authorIds) ? authorIds : []),
+    ...(Array.isArray(options?.linkedMemberIds) ? options.linkedMemberIds : []),
+    ...(Array.isArray(options?.authorIds) ? options.authorIds : []),
+    ...(options?.memberId ? [options.memberId] : []),
+  ].filter((id) => typeof id === 'string' && id);
+  return [...new Set(ids)];
+}
+
+function normalizeTitle(title) {
+  const value = typeof title === 'string' ? title.trim() : '';
+  if (value.length > maxEntryTitleLength) throw new Error('Title is too long.');
+  return value;
+}
+
+export function createLog(notes, tags = [], options = {}) {
+  const authors = normalizeAuthors([], options);
+  if (authors.length === 0) throw new Error('Choose at least one member.');
   return {
     id: createId(),
-    memberId,
+    title: normalizeTitle(options.title),
     timestamp: resolveTimestamp(options.timestamp),
     updatedAt: '',
-    notes: notes.trim(),
-    tags: tags.map((tag) => tag.trim()).filter(Boolean),
-    linkedMemberIds: [...new Set(options.linkedMemberIds ?? [])],
+    notes: String(notes ?? '').trim(),
+    tags: (Array.isArray(tags) ? tags : [])
+      .map((tag) => String(tag).trim())
+      .filter(Boolean),
+    linkedMemberIds: authors,
   };
 }
 
-export function createJournal(
-  memberId,
-  notes,
-  tags = [],
-  linkedMemberIds = [],
-  options = {},
-) {
-  if (!memberId) throw new Error('Choose a member.');
+export function createJournal(notes, tags = [], authorIds = [], options = {}) {
+  const authors = normalizeAuthors(authorIds, options);
+  if (authors.length === 0) throw new Error('Choose at least one member.');
   return {
     id: createId(),
-    memberId,
+    title: normalizeTitle(options.title),
     timestamp: resolveTimestamp(options.timestamp),
     updatedAt: '',
-    notes: notes.trim(),
-    tags: tags.map((tag) => tag.trim()).filter(Boolean),
-    linkedMemberIds: [...new Set(linkedMemberIds)],
+    notes: String(notes ?? '').trim(),
+    tags: (Array.isArray(tags) ? tags : [])
+      .map((tag) => String(tag).trim())
+      .filter(Boolean),
+    linkedMemberIds: authors,
   };
 }
 
@@ -581,24 +677,42 @@ function resolveTimestamp(value) {
   return new Date(value).toISOString();
 }
 
-export function updateLog(log, updates) {
+export function updateJournalEntry(log, updates) {
   if (updates.timestamp !== undefined && !isParseable(updates.timestamp)) {
     throw new Error('Enter a valid date and time.');
   }
+  const next = { ...log, ...updates };
+  delete next.memberId;
+  delete next.frontingSnapshot;
+  delete next.frontingMemberIds;
+  const authors = normalizeAuthors(
+    updates.linkedMemberIds ?? updates.authorIds ?? log.linkedMemberIds,
+    {},
+  );
+  const fallbackAuthors = authors.length
+    ? authors
+    : [
+        ...new Set(
+          [log.memberId, ...(log.linkedMemberIds ?? [])].filter(Boolean),
+        ),
+      ];
+  if (fallbackAuthors.length === 0)
+    throw new Error('Choose at least one member.');
   return {
-    ...log,
-    ...updates,
+    ...next,
+    title:
+      updates.title !== undefined
+        ? normalizeTitle(updates.title)
+        : (log.title ?? ''),
     timestamp:
       updates.timestamp !== undefined
         ? new Date(updates.timestamp).toISOString()
         : log.timestamp,
     notes: typeof updates.notes === 'string' ? updates.notes.trim() : log.notes,
     tags: Array.isArray(updates.tags)
-      ? updates.tags.map((tag) => tag.trim()).filter(Boolean)
+      ? updates.tags.map((tag) => String(tag).trim()).filter(Boolean)
       : log.tags,
-    linkedMemberIds: Array.isArray(updates.linkedMemberIds)
-      ? [...new Set(updates.linkedMemberIds)]
-      : (log.linkedMemberIds ?? []),
+    linkedMemberIds: fallbackAuthors,
     updatedAt: new Date().toISOString(),
   };
 }
@@ -626,7 +740,7 @@ function assertFrontableMember(state, memberId) {
   return member;
 }
 
-function reconcileFronting(state, nextIds, at) {
+export function reconcileFronting(state, nextIds, at) {
   const ts = isoNow(at);
   const prevIds = Array.isArray(state.frontingMemberIds)
     ? state.frontingMemberIds
@@ -669,13 +783,6 @@ export function setFront(state, memberId, at) {
   const current = (state.frontingMemberIds ?? []).filter((id) =>
     assertFrontableMemberSafe(state, id),
   );
-  if (state.settings?.frontingMode === 'single') {
-    return reconcileFronting(
-      state,
-      current.includes(memberId) ? current : [memberId],
-      at,
-    );
-  }
   const nextIds = current.includes(memberId) ? current : [...current, memberId];
   return reconcileFronting(state, nextIds, at);
 }
@@ -701,7 +808,13 @@ export function removeFront(state, memberId, at) {
   return reconcileFronting(state, nextIds, at);
 }
 
-export function createFrontEntry(state, memberIds, startedAt, endedAt = '') {
+export function createFrontEntry(
+  state,
+  memberIds,
+  startedAt,
+  endedAt = '',
+  options = {},
+) {
   const ids = [...new Set(memberIds ?? [])];
   if (ids.length === 0) throw new Error('Choose at least one member.');
   for (const id of ids) assertFrontableMember(state, id);
@@ -713,6 +826,7 @@ export function createFrontEntry(state, memberIds, startedAt, endedAt = '') {
       throw new Error('End time must be after start time.');
     }
   }
+  const meta = normalizeSessionMeta(options);
   const groupId = ids.length > 1 ? createId() : '';
   const sessions = [
     ...(state.frontingSessions ?? []),
@@ -722,6 +836,9 @@ export function createFrontEntry(state, memberIds, startedAt, endedAt = '') {
       startedAt: ts,
       endedAt: end,
       ...(groupId ? { groupId } : {}),
+      ...(meta.note ? { note: meta.note } : {}),
+      ...(meta.tags.length ? { tags: meta.tags } : {}),
+      ...(meta.approximate ? { approximate: true } : {}),
     })),
   ];
   return reconcileFrontingState({ ...state, frontingSessions: sessions });
@@ -767,30 +884,175 @@ export function updateFrontEntry(state, sessionId, updates) {
   ) {
     throw new Error('End time must be after start time.');
   }
+  const updated = { ...session };
+  if (targetMemberId) updated.memberId = targetMemberId;
+  updated.startedAt = nextStart;
+  updated.endedAt = nextEnd;
+  if (updates.note !== undefined) {
+    const note = normalizeSessionMeta({ note: updates.note }).note;
+    if (note) updated.note = note;
+    else delete updated.note;
+  }
+  if (updates.tags !== undefined) {
+    const tags = normalizeSessionTags(updates.tags);
+    if (tags.length) updated.tags = tags;
+    else delete updated.tags;
+  }
+  if (updates.approximate !== undefined) {
+    if (updates.approximate === true) updated.approximate = true;
+    else delete updated.approximate;
+  }
   const sessions = state.frontingSessions.map((item) =>
-    item.id === sessionId
-      ? {
-          ...item,
-          ...(targetMemberId ? { memberId: targetMemberId } : {}),
-          startedAt: nextStart,
-          endedAt: nextEnd,
-        }
-      : item,
+    item.id === sessionId ? updated : item,
   );
   return reconcileFrontingState({ ...state, frontingSessions: sessions });
 }
 
-export function findSessionGroup(state, sessionId) {
+export function mergeFrontEntries(state, sessionIds) {
+  const sessions = state.frontingSessions ?? [];
+  const wanted = new Set(sessionIds ?? []);
+  if (wanted.size < 2)
+    throw new Error('Choose at least two sessions to merge.');
+  const groupIds = new Set(
+    sessions
+      .filter((session) => wanted.has(session.id) && session.groupId)
+      .map((session) => session.groupId),
+  );
+  const selected = sessions.filter(
+    (session) =>
+      wanted.has(session.id) ||
+      (session.groupId && groupIds.has(session.groupId)),
+  );
+  if (selected.length < 2)
+    throw new Error('Choose at least two sessions to merge.');
+  const sorted = [...selected].sort((a, b) => {
+    const at = isParseable(a.startedAt) ? Date.parse(a.startedAt) : 0;
+    const bt = isParseable(b.startedAt) ? Date.parse(b.startedAt) : 0;
+    return at - bt;
+  });
+  const memberIds = [];
+  for (const session of sorted) {
+    if (!memberIds.includes(session.memberId)) memberIds.push(session.memberId);
+  }
+  for (const id of memberIds) assertFrontableMember(state, id);
+  const startedAt = sorted.find((session) =>
+    isParseable(session.startedAt),
+  )?.startedAt;
+  const anyOpen = sorted.some((session) => !session.endedAt);
+  const endedAt = anyOpen
+    ? ''
+    : sorted.reduce(
+        (max, session) =>
+          isParseable(session.endedAt) &&
+          (!max || Date.parse(session.endedAt) > Date.parse(max))
+            ? session.endedAt
+            : max,
+        '',
+      );
+  const note =
+    sorted.find((session) => session.note?.trim())?.note?.trim() ?? '';
+  const tags = normalizeSessionTags(
+    sorted.flatMap((session) => session.tags ?? []),
+  );
+  const approximate = sorted.some((session) => session.approximate === true);
+  const selectedIds = new Set(selected.map((session) => session.id));
+  const remaining = sessions.filter((session) => !selectedIds.has(session.id));
+  let next = createFrontEntry(
+    { ...state, frontingSessions: remaining },
+    memberIds,
+    startedAt,
+    endedAt,
+    { note, tags, approximate },
+  );
+  next = {
+    ...next,
+    frontingSessions: dedupeOpenSessions(next.frontingSessions ?? []),
+  };
+  return reconcileFrontingState(next);
+}
+
+export function splitFrontEntry(state, sessionId, splitAt) {
   const sessions = state.frontingSessions ?? [];
   const session = sessions.find((item) => item.id === sessionId);
-  if (!session) return [];
-  const memberIds = new Set([session.memberId]);
-  if (session.groupId) {
-    for (const item of sessions) {
-      if (item.groupId === session.groupId) memberIds.add(item.memberId);
-    }
+  if (!session) throw new Error('That front entry is not available.');
+  if (!isParseable(splitAt))
+    throw new Error('Enter a valid split date and time.');
+  const splitMs = Date.parse(splitAt);
+  const targets = session.groupId
+    ? sessions.filter((item) => item.groupId === session.groupId)
+    : [session];
+  for (const target of targets) {
+    const startMs = isParseable(target.startedAt)
+      ? Date.parse(target.startedAt)
+      : 0;
+    const endMs = isParseable(target.endedAt)
+      ? Date.parse(target.endedAt)
+      : null;
+    if (splitMs <= startMs)
+      throw new Error('Split time must be after the session start.');
+    if (endMs !== null && splitMs >= endMs)
+      throw new Error('Split time must be before the session end.');
   }
-  return [...memberIds];
+  const splitIso = new Date(splitAt).toISOString();
+  const newGroupId = targets.length > 1 ? createId() : '';
+  const targetIds = new Set(targets.map((item) => item.id));
+  const nextSessions = [];
+  for (const item of sessions) {
+    if (!targetIds.has(item.id)) {
+      nextSessions.push(item);
+      continue;
+    }
+    nextSessions.push({ ...item, endedAt: splitIso });
+    nextSessions.push({
+      id: createId(),
+      memberId: item.memberId,
+      startedAt: splitIso,
+      endedAt: item.endedAt ?? '',
+      ...(newGroupId ? { groupId: newGroupId } : {}),
+      ...(item.note ? { note: item.note } : {}),
+      ...(item.tags?.length ? { tags: [...item.tags] } : {}),
+      ...(item.approximate ? { approximate: true } : {}),
+    });
+  }
+  return reconcileFrontingState({ ...state, frontingSessions: nextSessions });
+}
+
+export function getPrimaryFronterId(state) {
+  return (state.frontingMemberIds ?? [])[0] ?? '';
+}
+
+export function setPrimaryFronter(state, sessionId, memberId) {
+  const sessions = [...(state.frontingSessions ?? [])];
+  const session = sessions.find((item) => item.id === sessionId);
+  if (!session) return state;
+  let nextSessions = sessions;
+  if (session.groupId) {
+    const groupIndex = sessions.findIndex(
+      (item) => item.groupId === session.groupId,
+    );
+    const targetIndex = sessions.findIndex(
+      (item) => item.groupId === session.groupId && item.memberId === memberId,
+    );
+    if (groupIndex === -1 || targetIndex === -1) return state;
+    if (targetIndex !== groupIndex) {
+      const [target] = sessions.splice(targetIndex, 1);
+      sessions.splice(groupIndex, 0, target);
+      nextSessions = sessions;
+    }
+  } else if (session.memberId !== memberId) {
+    return state;
+  }
+  const fronting = [...(state.frontingMemberIds ?? [])];
+  const at = fronting.indexOf(memberId);
+  if (at > 0) {
+    fronting.splice(at, 1);
+    fronting.unshift(memberId);
+  }
+  return {
+    ...state,
+    frontingSessions: nextSessions,
+    frontingMemberIds: fronting,
+  };
 }
 
 export function deleteFrontEntry(state, sessionId) {
@@ -849,11 +1111,17 @@ export function getFrontStats(state, now = new Date()) {
   weekStart.setHours(0, 0, 0, 0);
   weekStart.setDate(weekStart.getDate() - 6);
   const weekStartMs = weekStart.getTime();
-  const dayMs = 24 * 3600000;
-  const week = Array.from({ length: 7 }, (_, index) => ({
-    dayMs: weekStartMs + index * dayMs,
-    totalMs: 0,
-  }));
+  const week = Array.from({ length: 7 }, (_, index) => {
+    const dayStart = new Date(weekStartMs);
+    dayStart.setDate(dayStart.getDate() + index);
+    const dayEnd = new Date(dayStart);
+    dayEnd.setDate(dayEnd.getDate() + 1);
+    return {
+      dayMs: dayStart.getTime(),
+      dayEndMs: dayEnd.getTime(),
+      totalMs: 0,
+    };
+  });
   for (const session of state.frontingSessions ?? []) {
     if (!isParseable(session.startedAt)) continue;
     const start = Date.parse(session.startedAt);
@@ -868,8 +1136,7 @@ export function getFrontStats(state, now = new Date()) {
       (totals.get(session.memberId) ?? 0) + duration,
     );
     week.forEach((day) => {
-      const dayEnd = day.dayMs + dayMs;
-      const overlap = Math.min(end, dayEnd) - Math.max(start, day.dayMs);
+      const overlap = Math.min(end, day.dayEndMs) - Math.max(start, day.dayMs);
       if (overlap > 0) day.totalMs += overlap;
     });
   }
@@ -906,11 +1173,6 @@ export function getFrontEntries(state, memberId = null) {
     );
 }
 
-export function endFronting(state, memberId, at) {
-  if (memberId) return removeFront(state, memberId, at);
-  return reconcileFronting(state, [], at);
-}
-
 export function toggleFront(state, memberId, at) {
   if ((state.frontingMemberIds ?? []).includes(memberId)) {
     return removeFront(state, memberId, at);
@@ -941,31 +1203,39 @@ export function getFrontOverview(state, now = new Date()) {
       };
     })
     .filter(Boolean);
-  const entries = (state.frontingSessions ?? []).map((session) => ({
-    ...session,
-    member: byId.get(session.memberId) ?? null,
-    ongoing: !session.endedAt,
-    durationMs: isParseable(session.startedAt)
-      ? Math.max(
-          0,
-          (isParseable(session.endedAt) ? Date.parse(session.endedAt) : nowMs) -
-            Date.parse(session.startedAt),
-        )
-      : null,
-  }));
+  const entries = (state.frontingSessions ?? [])
+    .map((session) => ({
+      ...session,
+      member: byId.get(session.memberId) ?? null,
+      ongoing: !session.endedAt,
+      durationMs: isParseable(session.startedAt)
+        ? Math.max(
+            0,
+            (isParseable(session.endedAt)
+              ? Date.parse(session.endedAt)
+              : nowMs) - Date.parse(session.startedAt),
+          )
+        : null,
+    }))
+    .sort(
+      (a, b) =>
+        Date.parse(b.startedAt) - Date.parse(a.startedAt) ||
+        String(a.memberId).localeCompare(String(b.memberId)),
+    );
   return { ongoing, entries };
 }
 
 export function applyLogFronting(state, log) {
   const tags = (log?.tags ?? []).map((tag) => String(tag).trim().toLowerCase());
-  if (!log?.memberId || !tags.includes('front')) return state;
-  if (!assertFrontableMemberSafe(state, log.memberId)) return state;
+  const authorId = log?.memberId ?? log?.linkedMemberIds?.[0] ?? '';
+  if (!authorId || !tags.includes('front')) return state;
+  if (!assertFrontableMemberSafe(state, authorId)) return state;
   const current = (state.frontingMemberIds ?? []).filter((id) =>
     assertFrontableMemberSafe(state, id),
   );
   return reconcileFronting(
     state,
-    current.includes(log.memberId) ? current : [...current, log.memberId],
+    current.includes(authorId) ? current : [...current, authorId],
     log.timestamp,
   );
 }
@@ -1167,8 +1437,6 @@ export function softDeleteMember(state, memberId, at) {
   );
 }
 
-export const deleteMember = softDeleteMember;
-
 export function restoreDeletedMember(state, memberId, at) {
   const member = (state.members ?? []).find((m) => m.id === memberId);
   if (!member || !member.deletedAt) {
@@ -1189,10 +1457,19 @@ export function permanentlyDeleteMember(state, memberId) {
   if (!findMember(state, memberId))
     throw new Error('That member is not available.');
   const strip = (entry) => {
-    if (!entry.linkedMemberIds) return entry;
+    const next = { ...entry };
+    delete next.memberId;
+    delete next.frontingSnapshot;
+    delete next.frontingMemberIds;
+    const authors =
+      Array.isArray(entry.linkedMemberIds) && entry.linkedMemberIds.length
+        ? entry.linkedMemberIds
+        : entry.memberId
+          ? [entry.memberId]
+          : [];
     return {
-      ...entry,
-      linkedMemberIds: entry.linkedMemberIds.filter((id) => id !== memberId),
+      ...next,
+      linkedMemberIds: authors.filter((id) => id !== memberId),
     };
   };
   return {
@@ -1202,11 +1479,11 @@ export function permanentlyDeleteMember(state, memberId) {
       (m) => m.id !== memberId,
     ),
     logs: (state.logs ?? [])
-      .filter((log) => log.memberId !== memberId)
-      .map(strip),
+      .map(strip)
+      .filter((entry) => entry.linkedMemberIds.length > 0),
     journals: (state.journals ?? [])
-      .filter((journal) => journal.memberId !== memberId)
-      .map(strip),
+      .map(strip)
+      .filter((entry) => entry.linkedMemberIds.length > 0),
     frontingMemberIds: (state.frontingMemberIds ?? []).filter(
       (id) => id !== memberId,
     ),
@@ -1229,9 +1506,11 @@ export function getMemberStats(state, memberId, now = new Date()) {
   const member = findMember(state, memberId);
   if (!member) throw new Error('That member is not available.');
   const nowMs = now instanceof Date ? now.getTime() : Date.parse(now);
-  const logs = (state.logs ?? []).filter((log) => log.memberId === memberId);
-  const journals = (state.journals ?? []).filter(
-    (journal) => journal.memberId === memberId,
+  const logs = (state.logs ?? []).filter((log) =>
+    (log.linkedMemberIds ?? []).includes(memberId),
+  );
+  const journals = (state.journals ?? []).filter((journal) =>
+    (journal.linkedMemberIds ?? []).includes(memberId),
   );
   const times = [...logs, ...journals]
     .map((entry) => entry.timestamp)
@@ -1263,7 +1542,7 @@ export function getMemberStats(state, memberId, now = new Date()) {
     firstInteractionAt: times[0] ?? '',
     lastInteractionAt: times.at(-1) ?? '',
     lastUpdatedAt,
-    lastUpdatedBy: member.updatedBy || '',
+    lastUpdatedBy: member.updatedBy || 'you',
     createdAt: member.createdAt ?? '',
     currentlyFronting: (state.frontingMemberIds ?? []).includes(memberId),
     frontingSessionCount: sessions.length,
@@ -1271,7 +1550,7 @@ export function getMemberStats(state, memberId, now = new Date()) {
   };
 }
 
-export function getLatestInteractionAt(state) {
+function getLatestInteractionAt(state) {
   const candidates = [
     ...(state.logs ?? []).map((entry) => entry.timestamp),
     ...(state.journals ?? []).map((entry) => entry.timestamp),
@@ -1299,7 +1578,6 @@ export function searchJournals(state, query) {
     ]),
   );
   return journals.filter((journal) => {
-    const primary = byId.get(journal.memberId);
     const linked = (journal.linkedMemberIds ?? [])
       .map((id) => byId.get(id))
       .filter(Boolean);
@@ -1315,15 +1593,14 @@ export function searchJournals(state, query) {
       localLong = '';
     }
     const haystack = [
-      primary?.name,
-      primary?.role,
-      primary?.pronouns,
+      journal.title,
       ...linked.flatMap((m) => [m.name, m.role, m.pronouns]),
       journal.notes,
       (journal.tags ?? []).join(' '),
       (journal.tags ?? []).map((tag) => `#${tag}`).join(' '),
       journal.timestamp,
       String(journal.timestamp ?? '').slice(0, 10),
+      localDayKey(journal.timestamp),
       localLong,
     ]
       .filter(Boolean)
@@ -1333,25 +1610,10 @@ export function searchJournals(state, query) {
   });
 }
 
-function memberMapFrom(source) {
-  if (!source) return new Map();
-  if (source instanceof Map) return source;
-  if (Array.isArray(source)) return new Map(source.map((m) => [m.id, m]));
-  if (Array.isArray(source.members)) {
-    return new Map(
-      [...source.members, ...(source.archivedMembers ?? [])].map((m) => [
-        m.id,
-        m,
-      ]),
-    );
-  }
-  return new Map(Object.entries(source));
-}
-
-export function sortJournals(journals, memberSource, sort = 'newest') {
-  const byId = memberMapFrom(memberSource);
+export function sortJournals(journals, memberById, sort = 'newest') {
+  const byId = memberById instanceof Map ? memberById : new Map();
   const nameOf = (entry) =>
-    (byId.get(entry.memberId)?.name ?? '').toLowerCase();
+    (byId.get(entry.linkedMemberIds?.[0])?.name ?? '').toLowerCase();
   const byNewest = (a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp);
   return [...journals].sort((a, b) => {
     if (sort === 'oldest') {
@@ -1369,6 +1631,122 @@ export function sortJournals(journals, memberSource, sort = 'newest') {
     }
     return byNewest(a, b);
   });
+}
+
+export function getRelatedMembers(state, memberId, limit = 8) {
+  const byId = new Map(
+    [...(state.members ?? []), ...(state.archivedMembers ?? [])].map((m) => [
+      m.id,
+      m,
+    ]),
+  );
+  const counts = new Map();
+  const bump = (id, key) => {
+    if (!id || id === memberId) return;
+    const entry = counts.get(id) ?? { journalCount: 0, frontingCount: 0 };
+    entry[key] += 1;
+    counts.set(id, entry);
+  };
+  for (const journal of state.journals ?? []) {
+    const authors = journal.linkedMemberIds ?? [];
+    if (!authors.includes(memberId)) continue;
+    for (const id of authors) bump(id, 'journalCount');
+  }
+  const groups = new Map();
+  for (const session of state.frontingSessions ?? []) {
+    if (!session.groupId) continue;
+    if (!groups.has(session.groupId)) groups.set(session.groupId, new Set());
+    groups.get(session.groupId).add(session.memberId);
+  }
+  for (const members of groups.values()) {
+    if (!members.has(memberId)) continue;
+    for (const id of members) bump(id, 'frontingCount');
+  }
+  return [...counts.entries()]
+    .map(([id, value]) => ({ member: byId.get(id), memberId: id, ...value }))
+    .filter((entry) => entry.member && !entry.member.deletedAt)
+    .sort(
+      (a, b) =>
+        b.journalCount + b.frontingCount - (a.journalCount + a.frontingCount) ||
+        a.member.name.localeCompare(b.member.name),
+    )
+    .slice(0, limit);
+}
+
+function parseInlineSegments(line) {
+  const segments = [];
+  const pattern =
+    /(\*\*[^*\n]+\*\*)|(\*[^*\n]+\*)|(`[^`\n]+`)|(\[[^\]]+\]\((?:https?:\/\/|mailto:)[^)\s]+\))/g;
+  let last = 0;
+  const push = (text, marks = {}) => {
+    if (text) segments.push({ text, ...marks });
+  };
+  let match;
+  while ((match = pattern.exec(line)) !== null) {
+    push(line.slice(last, match.index));
+    const token = match[0];
+    if (token.startsWith('**')) push(token.slice(2, -2), { bold: true });
+    else if (token.startsWith('*')) push(token.slice(1, -1), { italic: true });
+    else if (token.startsWith('`')) push(token.slice(1, -1), { code: true });
+    else {
+      const inner = token.match(/^\[([^\]]+)\]\(([^)\s]+)\)$/);
+      push(inner[1], { href: inner[2] });
+    }
+    last = match.index + token.length;
+  }
+  push(line.slice(last));
+  return segments;
+}
+
+export function parseJournalMarkdown(text) {
+  const lines = String(text ?? '').split(/\r?\n/);
+  const blocks = [];
+  let index = 0;
+  while (index < lines.length) {
+    const line = lines[index];
+    if (!line.trim()) {
+      index += 1;
+      continue;
+    }
+    const heading = line.match(/^(#{1,6})\s+(.*)$/);
+    if (heading) {
+      blocks.push({
+        type: 'heading',
+        level: heading[1].length,
+        segments: parseInlineSegments(heading[2]),
+      });
+      index += 1;
+      continue;
+    }
+    if (/^\s*[-*]\s+/.test(line)) {
+      const items = [];
+      while (index < lines.length && /^\s*[-*]\s+/.test(lines[index])) {
+        items.push(
+          parseInlineSegments(lines[index].replace(/^\s*[-*]\s+/, '')),
+        );
+        index += 1;
+      }
+      blocks.push({ type: 'list', items });
+      continue;
+    }
+    const paragraphLines = [];
+    while (
+      index < lines.length &&
+      lines[index].trim() &&
+      !/^(#{1,6})\s+/.test(lines[index]) &&
+      !/^\s*[-*]\s+/.test(lines[index])
+    ) {
+      paragraphLines.push(lines[index]);
+      index += 1;
+    }
+    const segments = [];
+    paragraphLines.forEach((paragraphLine, paragraphIndex) => {
+      if (paragraphIndex > 0) segments.push({ text: '\n' });
+      segments.push(...parseInlineSegments(paragraphLine));
+    });
+    blocks.push({ type: 'paragraph', segments });
+  }
+  return blocks;
 }
 
 export function paginate(items, page = 1, pageSize = 10) {
@@ -1408,13 +1786,17 @@ export function filterMembers(state, options = {}) {
   const lastInteraction = new Map();
   const logCounts = new Map();
   for (const entry of [...(state.logs ?? []), ...(state.journals ?? [])]) {
-    const prev = lastInteraction.get(entry.memberId);
-    if (!prev || Date.parse(entry.timestamp) > Date.parse(prev)) {
-      lastInteraction.set(entry.memberId, entry.timestamp);
+    for (const authorId of entry.linkedMemberIds ?? []) {
+      const prev = lastInteraction.get(authorId);
+      if (!prev || Date.parse(entry.timestamp) > Date.parse(prev)) {
+        lastInteraction.set(authorId, entry.timestamp);
+      }
     }
   }
   for (const log of state.logs ?? []) {
-    logCounts.set(log.memberId, (logCounts.get(log.memberId) ?? 0) + 1);
+    for (const authorId of log.linkedMemberIds ?? []) {
+      logCounts.set(authorId, (logCounts.get(authorId) ?? 0) + 1);
+    }
   }
   const filtered = (state.members ?? []).filter((member) => {
     if (member.deletedAt) return false;
@@ -1470,16 +1852,38 @@ export function filterMembers(state, options = {}) {
 }
 
 export function groupFrontEntries(entries) {
+  const startCounts = new Map();
+  for (const entry of entries) {
+    if (!entry.groupId && isParseable(entry.startedAt)) {
+      startCounts.set(
+        entry.startedAt,
+        (startCounts.get(entry.startedAt) ?? 0) + 1,
+      );
+    }
+  }
   const seen = new Set();
   const result = [];
   for (const entry of entries) {
-    if (entry.groupId) {
-      if (seen.has(entry.groupId)) continue;
-      seen.add(entry.groupId);
-    }
+    const simultaneousStart =
+      !entry.groupId &&
+      isParseable(entry.startedAt) &&
+      (startCounts.get(entry.startedAt) ?? 0) > 1
+        ? entry.startedAt
+        : '';
+    const clusterKey = entry.groupId
+      ? `group:${entry.groupId}`
+      : simultaneousStart
+        ? `start:${simultaneousStart}`
+        : '';
+    if (clusterKey && seen.has(clusterKey)) continue;
+    if (clusterKey) seen.add(clusterKey);
     const group = entry.groupId
       ? entries.filter((item) => item.groupId === entry.groupId)
-      : [entry];
+      : simultaneousStart
+        ? entries.filter(
+            (item) => !item.groupId && item.startedAt === simultaneousStart,
+          )
+        : [entry];
     result.push({
       ...entry,
       members: group.map((item) => ({
@@ -1488,6 +1892,7 @@ export function groupFrontEntries(entries) {
       })),
       memberIds: group.map((item) => item.memberId),
       sessionIds: group.map((item) => item.id),
+      primaryMemberId: group[0]?.memberId ?? '',
     });
   }
   return result;
@@ -1535,10 +1940,6 @@ export function renameTag(state, fromTag, toTag) {
     .toLowerCase();
   if (!source) throw new Error('Choose a tag.');
   return mapEntries(state, (entry) => replaceTagInEntry(entry, source, target));
-}
-
-export function mergeTags(state, sourceTag, targetTag) {
-  return renameTag(state, sourceTag, targetTag);
 }
 
 export function deleteTag(state, tag) {
@@ -1607,20 +2008,27 @@ export function mergeMembers(state, keepId, mergeId, at) {
   const keep = (state.members ?? []).find((m) => m.id === keepId);
   const merge = (state.members ?? []).find((m) => m.id === mergeId);
   const ts = isoNow(at);
-  const transfer = (entry) => ({
-    ...entry,
-    memberId: entry.memberId === mergeId ? keepId : entry.memberId,
-    linkedMemberIds: [
+  const transfer = (entry) => {
+    const next = { ...entry };
+    delete next.memberId;
+    delete next.frontingSnapshot;
+    delete next.frontingMemberIds;
+    const authors = [
       ...new Set(
-        (entry.linkedMemberIds ?? [])
-          .map((id) => (id === mergeId ? keepId : id))
-          .filter(
-            (id) =>
-              id !== (entry.memberId === mergeId ? keepId : entry.memberId),
-          ),
+        (entry.linkedMemberIds ?? []).map((id) =>
+          id === mergeId ? keepId : id,
+        ),
       ),
-    ],
-  });
+    ];
+    return {
+      ...next,
+      linkedMemberIds: authors.length
+        ? authors
+        : [entry.memberId === mergeId ? keepId : entry.memberId].filter(
+            Boolean,
+          ),
+    };
+  };
   const keepLabels = new Set(
     (keep.fields ?? []).map((field) => normalizeMemberName(field.label)),
   );
@@ -1689,26 +2097,6 @@ export function bulkDeleteMembers(state, memberIds, at) {
   return next;
 }
 
-export function getProfileFronters(state, memberId) {
-  const byId = new Map(
-    (state.members ?? []).map((member) => [member.id, member]),
-  );
-  const result = [];
-  for (const journal of state.journals ?? []) {
-    if (journal.memberId !== memberId) continue;
-    for (const id of journal.frontingMemberIds ?? []) {
-      const member = byId.get(id);
-      if (member) result.push(member);
-    }
-  }
-  const seen = new Set();
-  return result.filter((member) => {
-    if (seen.has(member.id)) return false;
-    seen.add(member.id);
-    return true;
-  });
-}
-
 export function getMonthlyFronting(state, now = new Date()) {
   const nowDate = now instanceof Date ? now : new Date(now);
   const start = new Date(nowDate);
@@ -1768,14 +2156,6 @@ export function bulkDeleteJournals(state, journalIds) {
   };
 }
 
-export function bulkDeleteLogs(state, logIds) {
-  const ids = new Set(logIds ?? []);
-  return {
-    ...state,
-    logs: (state.logs ?? []).filter((log) => !ids.has(log.id)),
-  };
-}
-
 export function bulkAddTag(state, selection, tag) {
   const target = String(tag ?? '').trim();
   if (!target) throw new Error('Enter a tag name.');
@@ -1805,6 +2185,8 @@ export function pushUndo(past, snapshot, limit = UNDO_LIMIT) {
   const cap = Math.max(1, Math.floor(limit) || UNDO_LIMIT);
   return [...(past ?? []), snapshot].slice(-cap);
 }
+
+export const pushUndoSnapshot = pushUndo;
 
 export function popUndo(past) {
   const list = past ?? [];
@@ -1861,6 +2243,13 @@ export function dismissCheckIn(state, at) {
   };
 }
 
+export function localDayKey(timestamp) {
+  if (!isParseable(timestamp)) return '';
+  const date = new Date(timestamp);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
 export function toLocalInputValue(value) {
   if (!isParseable(value)) return '';
   const date = new Date(value);
@@ -1904,6 +2293,19 @@ function migrateMember(member) {
     pronouns: typeof src.pronouns === 'string' ? src.pronouns : '',
     birthday: typeof src.birthday === 'string' ? src.birthday : '',
     notes: typeof src.notes === 'string' ? src.notes : '',
+    status:
+      typeof src.status === 'string'
+        ? src.status.slice(0, maxMemberStatusLength)
+        : '',
+    mood:
+      typeof src.mood === 'string'
+        ? src.mood.slice(0, maxMemberMoodLength)
+        : '',
+    energy:
+      typeof src.energy === 'string'
+        ? src.energy.slice(0, maxMemberEnergyLength)
+        : '',
+    avatarUrl: cleanAvatarValue(src.avatarUrl),
     pinned: src.pinned === true,
     createdAt: isTimestampOrEmpty(src.createdAt ?? '')
       ? (src.createdAt ?? '')
@@ -1932,10 +2334,21 @@ function migrateMember(member) {
 
 function migrateEntry(entry, knownIds) {
   const src = entry && typeof entry === 'object' ? entry : {};
-  const memberId = typeof src.memberId === 'string' ? src.memberId : '';
+  const legacyAuthor =
+    typeof src.memberId === 'string' && knownIds.has(src.memberId)
+      ? src.memberId
+      : '';
+  const linked = Array.isArray(src.linkedMemberIds)
+    ? src.linkedMemberIds.filter(
+        (id) => typeof id === 'string' && knownIds.has(id),
+      )
+    : [];
   return {
     id: typeof src.id === 'string' ? src.id : '',
-    memberId,
+    title:
+      typeof src.title === 'string'
+        ? src.title.slice(0, maxEntryTitleLength)
+        : '',
     timestamp: isParseable(src.timestamp ?? '') ? src.timestamp : '',
     updatedAt: isTimestampOrEmpty(src.updatedAt ?? '')
       ? (src.updatedAt ?? '')
@@ -1947,30 +2360,8 @@ function migrateEntry(entry, knownIds) {
           .map((tag) => tag.trim())
           .filter(Boolean)
       : [],
-    linkedMemberIds: Array.isArray(src.linkedMemberIds)
-      ? [
-          ...new Set(
-            src.linkedMemberIds.filter(
-              (id) =>
-                typeof id === 'string' && knownIds.has(id) && id !== memberId,
-            ),
-          ),
-        ]
-      : [],
-    ...(Array.isArray(src.frontingSnapshot)
-      ? {
-          frontingSnapshot: src.frontingSnapshot.filter(
-            (id) => typeof id === 'string' && knownIds.has(id),
-          ),
-        }
-      : {}),
+    linkedMemberIds: [...new Set([legacyAuthor, ...linked].filter(Boolean))],
   };
-}
-
-export function createFrontingMemberSnapshot(state) {
-  return (state.frontingMemberIds ?? []).filter((id) =>
-    assertFrontableMemberSafe(state, id),
-  );
 }
 
 function migrateFrontingSessions(raw, frontingMemberIds, logs, knownIds) {
@@ -2002,6 +2393,7 @@ function migrateFrontingSessions(raw, frontingMemberIds, logs, knownIds) {
     ) {
       continue;
     }
+    const meta = normalizeSessionMeta(rawSession);
     sessions.push({
       id:
         typeof rawSession.id === 'string' && rawSession.id
@@ -2013,6 +2405,9 @@ function migrateFrontingSessions(raw, frontingMemberIds, logs, knownIds) {
       ...(typeof rawSession.groupId === 'string' && rawSession.groupId
         ? { groupId: rawSession.groupId }
         : {}),
+      ...(meta.note ? { note: meta.note } : {}),
+      ...(meta.tags.length ? { tags: meta.tags } : {}),
+      ...(meta.approximate ? { approximate: true } : {}),
     });
   }
   for (const memberId of frontingMemberIds) {
@@ -2032,7 +2427,8 @@ function latestFrontLogAt(logs, memberId) {
   let latest = '';
   for (const log of logs ?? []) {
     if (
-      log.memberId === memberId &&
+      (log.memberId === memberId ||
+        (log.linkedMemberIds ?? []).includes(memberId)) &&
       (log.tags ?? []).some((tag) => tag.toLowerCase() === 'front') &&
       isParseable(log.timestamp) &&
       (!latest || Date.parse(log.timestamp) > Date.parse(latest))
@@ -2059,9 +2455,6 @@ function migrateSettings(settings) {
     systemTerm: isValidTerm(value.systemTerm)
       ? value.systemTerm.trim()
       : 'system',
-    frontingMode: frontingModes.includes(value.frontingMode)
-      ? value.frontingMode
-      : 'multiple',
     checkInReminders: value.checkInReminders === true,
     checkInIntervalHours: inRange(value.checkInIntervalHours, 1, 168)
       ? value.checkInIntervalHours
@@ -2078,10 +2471,10 @@ function migrateSystemProfile(profile) {
     typeof raw === 'string' ? raw.slice(0, max) : '';
   return {
     name: clean(value.name, maxProfileNameLength),
-    pronouns: clean(value.pronouns, 80),
+    pronouns: clean(value.pronouns, maxProfilePronounsLength),
     tag: clean(value.tag, MAX_SYSTEM_TAG_LENGTH),
     description: clean(value.description, maxProfileTextLength),
-    avatarUrl: clean(value.avatarUrl, 2048),
+    avatarUrl: cleanAvatarValue(value.avatarUrl),
     color: isHexColor(value.color) ? value.color : defaultAccent,
   };
 }
@@ -2250,4 +2643,331 @@ export function getContrastWarning(
   }
   if (failures.length === 0) return null;
   return `Low contrast: ${failures.join(', ')}. Try a lighter or darker color.`;
+}
+
+function firstPrimes(count) {
+  const primes = [];
+  let candidate = 2;
+  while (primes.length < count) {
+    if (primes.every((prime) => candidate % prime !== 0))
+      primes.push(candidate);
+    candidate += 1;
+  }
+  return primes;
+}
+
+const SHA256_PRIMES = firstPrimes(64);
+const SHA256_K = SHA256_PRIMES.map(
+  (prime) => Math.floor((Math.cbrt(prime) % 1) * 4294967296) >>> 0,
+);
+const SHA256_H = SHA256_PRIMES.slice(0, 8).map(
+  (prime) => Math.floor((Math.sqrt(prime) % 1) * 4294967296) >>> 0,
+);
+
+function rotateRight(value, amount) {
+  return ((value >>> amount) | (value << (32 - amount))) >>> 0;
+}
+
+export function sha256Hex(input) {
+  const text = String(input ?? '');
+  const bytes = [];
+  for (let i = 0; i < text.length; i += 1) {
+    let code = text.codePointAt(i);
+    if (code > 0xffff) i += 1;
+    if (code < 0x80) {
+      bytes.push(code);
+    } else if (code < 0x800) {
+      bytes.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
+    } else if (code < 0x10000) {
+      bytes.push(
+        0xe0 | (code >> 12),
+        0x80 | ((code >> 6) & 0x3f),
+        0x80 | (code & 0x3f),
+      );
+    } else {
+      bytes.push(
+        0xf0 | (code >> 18),
+        0x80 | ((code >> 12) & 0x3f),
+        0x80 | ((code >> 6) & 0x3f),
+        0x80 | (code & 0x3f),
+      );
+    }
+  }
+  const bitLength = bytes.length * 8;
+  bytes.push(0x80);
+  while (bytes.length % 64 !== 56) bytes.push(0);
+  const lengthBytes = [];
+  let lengthValue = bitLength;
+  for (let i = 0; i < 8; i += 1) {
+    lengthBytes.unshift(lengthValue & 0xff);
+    lengthValue = Math.floor(lengthValue / 256);
+  }
+  bytes.push(...lengthBytes);
+  const hash = [...SHA256_H];
+  const w = Array.from({ length: 64 }, () => 0);
+  for (let block = 0; block < bytes.length; block += 64) {
+    for (let t = 0; t < 16; t += 1) {
+      const i = block + t * 4;
+      w[t] =
+        ((bytes[i] << 24) |
+          (bytes[i + 1] << 16) |
+          (bytes[i + 2] << 8) |
+          bytes[i + 3]) >>>
+        0;
+    }
+    for (let t = 16; t < 64; t += 1) {
+      const s0 =
+        (rotateRight(w[t - 15], 7) ^
+          rotateRight(w[t - 15], 18) ^
+          (w[t - 15] >>> 3)) >>>
+        0;
+      const s1 =
+        (rotateRight(w[t - 2], 17) ^
+          rotateRight(w[t - 2], 19) ^
+          (w[t - 2] >>> 10)) >>>
+        0;
+      w[t] = (w[t - 16] + s0 + w[t - 7] + s1) >>> 0;
+    }
+    let [a, b, c, d, e, f, g, h] = hash;
+    for (let t = 0; t < 64; t += 1) {
+      const bigS1 =
+        (rotateRight(e, 6) ^ rotateRight(e, 11) ^ rotateRight(e, 25)) >>> 0;
+      const ch = ((e & f) ^ (~e & g)) >>> 0;
+      const temp1 = (h + bigS1 + ch + SHA256_K[t] + w[t]) >>> 0;
+      const bigS0 =
+        (rotateRight(a, 2) ^ rotateRight(a, 13) ^ rotateRight(a, 22)) >>> 0;
+      const maj = ((a & b) ^ (a & c) ^ (b & c)) >>> 0;
+      const temp2 = (bigS0 + maj) >>> 0;
+      h = g;
+      g = f;
+      f = e;
+      e = (d + temp1) >>> 0;
+      d = c;
+      c = b;
+      b = a;
+      a = (temp1 + temp2) >>> 0;
+    }
+    hash[0] = (hash[0] + a) >>> 0;
+    hash[1] = (hash[1] + b) >>> 0;
+    hash[2] = (hash[2] + c) >>> 0;
+    hash[3] = (hash[3] + d) >>> 0;
+    hash[4] = (hash[4] + e) >>> 0;
+    hash[5] = (hash[5] + f) >>> 0;
+    hash[6] = (hash[6] + g) >>> 0;
+    hash[7] = (hash[7] + h) >>> 0;
+  }
+  return hash.map((value) => value.toString(16).padStart(8, '0')).join('');
+}
+
+const PIN_HASH_ROUNDS = 1000;
+
+export function makePinSalt() {
+  const globalCrypto = globalThis.crypto;
+  if (globalCrypto?.getRandomValues) {
+    const values = new Uint8Array(16);
+    globalCrypto.getRandomValues(values);
+    return [...values]
+      .map((value) => value.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  return [...Array(16)]
+    .map(() =>
+      Math.floor(Math.random() * 256)
+        .toString(16)
+        .padStart(2, '0'),
+    )
+    .join('');
+}
+
+export function hashPin(pin, salt) {
+  let value = sha256Hex(`${salt}:${String(pin ?? '')}`);
+  for (let round = 1; round < PIN_HASH_ROUNDS; round += 1) {
+    value = sha256Hex(value);
+  }
+  return value;
+}
+
+function simplyPluralUnwrap(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const candidates = [raw, raw.data, raw.export, raw.backup];
+  for (const candidate of candidates) {
+    if (
+      candidate &&
+      typeof candidate === 'object' &&
+      !Array.isArray(candidate)
+    ) {
+      if (Array.isArray(candidate.members)) return candidate;
+      if (
+        candidate.members &&
+        typeof candidate.members === 'object' &&
+        !Array.isArray(candidate.members)
+      ) {
+        return candidate;
+      }
+    }
+  }
+  return null;
+}
+
+function isStellarlinkStateShape(raw) {
+  return (
+    raw?.version === 3 &&
+    Array.isArray(raw?.members) &&
+    Array.isArray(raw?.journals)
+  );
+}
+
+export function isSimplyPluralExport(raw) {
+  if (isStellarlinkStateShape(raw)) return false;
+  const unwrapped = simplyPluralUnwrap(raw);
+  if (!unwrapped) return false;
+  const members = Array.isArray(unwrapped.members)
+    ? unwrapped.members
+    : Object.values(unwrapped.members ?? {});
+  return members.some((member) => member && typeof member === 'object');
+}
+
+function spString(...values) {
+  for (const value of values) {
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return '';
+}
+
+function spTimestamp(value) {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    const date = new Date(value > 1e11 ? value : value * 1000);
+    return Number.isNaN(date.getTime()) ? '' : date.toISOString();
+  }
+  if (typeof value === 'string' && value.trim()) {
+    const parsed = Date.parse(value);
+    return Number.isNaN(parsed) ? '' : new Date(parsed).toISOString();
+  }
+  return '';
+}
+
+function spColor(value, fallback) {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (validHexColor.test(trimmed)) return trimmed;
+    if (/^[\da-f]{6}$/i.test(trimmed)) return `#${trimmed}`;
+  }
+  return fallback;
+}
+
+export function convertSimplyPluralExport(raw) {
+  if (!isSimplyPluralExport(raw)) return null;
+  const source = simplyPluralUnwrap(raw);
+  const memberEntries = Array.isArray(source.members)
+    ? source.members.map((member) => [member?.id ?? member?.uuid ?? '', member])
+    : Object.entries(source.members ?? {});
+  const byOriginalId = new Map();
+  const byName = new Map();
+  const members = [];
+  for (const [key, rawMember] of memberEntries) {
+    if (!rawMember || typeof rawMember !== 'object') continue;
+    const name = spString(rawMember.name, rawMember.displayName) || 'Unnamed';
+    const member = createMember(name, spString(rawMember.role) || 'member');
+    member.pronouns = spString(rawMember.pronouns, rawMember.pronoun).slice(
+      0,
+      maxProfilePronounsLength,
+    );
+    member.notes = spString(
+      rawMember.description,
+      rawMember.bio,
+      rawMember.notes,
+      rawMember.about,
+    ).slice(0, maxProfileTextLength);
+    member.status = spString(rawMember.status).slice(0, maxMemberStatusLength);
+    member.mood = spString(rawMember.mood).slice(0, maxMemberMoodLength);
+    member.energy = spString(rawMember.energy).slice(0, maxMemberEnergyLength);
+    member.birthday = spString(rawMember.birthday, rawMember.dateOfBirth);
+    member.color = spColor(
+      rawMember.color ?? rawMember.colour,
+      profileColors[members.length % profileColors.length],
+    );
+    member.symbolColor = spColor(rawMember.symbolColor, member.color);
+    const avatar = spString(
+      rawMember.avatarUrl,
+      rawMember.avatar,
+      rawMember.imageUrl,
+    );
+    member.avatarUrl = avatar ? cleanAvatarValue(avatar) : '';
+    members.push(member);
+    const originalId = spString(rawMember.id, rawMember.uuid, key);
+    if (originalId) byOriginalId.set(originalId, member.id);
+    byName.set(name.toLowerCase(), member.id);
+  }
+  if (members.length === 0) return null;
+  let state = { ...createInitialState(), members };
+  const history =
+    source.frontingHistory ??
+    source.frontHistory ??
+    source.frontingSessions ??
+    source.fronts ??
+    source.history ??
+    source.sessions ??
+    [];
+  if (Array.isArray(history)) {
+    const resolveMember = (ref) => {
+      if (typeof ref === 'string') {
+        return byOriginalId.get(ref) ?? byName.get(ref.toLowerCase()) ?? '';
+      }
+      if (ref && typeof ref === 'object') {
+        return resolveMember(spString(ref.id, ref.uuid, ref.name));
+      }
+      return '';
+    };
+    for (const rawSession of history) {
+      if (!rawSession || typeof rawSession !== 'object') continue;
+      const refs = [
+        rawSession.memberId,
+        rawSession.member,
+        rawSession.memberIds,
+        rawSession.fronterId,
+        rawSession.alterId,
+      ].flatMap((ref) => (Array.isArray(ref) ? ref : [ref]));
+      const memberIds = [...new Set(refs.map(resolveMember).filter(Boolean))];
+      const startedAt = spTimestamp(
+        rawSession.startedAt ??
+          rawSession.start ??
+          rawSession.from ??
+          rawSession.begin,
+      );
+      if (memberIds.length === 0 || !startedAt) continue;
+      const endedAt = spTimestamp(
+        rawSession.endedAt ??
+          rawSession.end ??
+          rawSession.to ??
+          rawSession.endTime,
+      );
+      const meta = {
+        note: spString(rawSession.note, rawSession.notes, rawSession.comment),
+        tags: Array.isArray(rawSession.tags)
+          ? rawSession.tags.filter((tag) => typeof tag === 'string')
+          : [],
+        approximate: rawSession.approximate === true,
+      };
+      try {
+        state = createFrontEntry(state, memberIds, startedAt, endedAt, meta);
+      } catch {
+        continue;
+      }
+    }
+  }
+  const systemName = spString(
+    source.systemName,
+    source.system?.name,
+    source.system?.displayName,
+  );
+  if (systemName) {
+    state = {
+      ...state,
+      systemProfile: {
+        ...state.systemProfile,
+        name: systemName.slice(0, maxProfileNameLength),
+      },
+    };
+  }
+  return validateState(state);
 }

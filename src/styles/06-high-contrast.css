@@ -1,0 +1,768 @@
+/* ---- High contrast mode ---- */
+
+.app-shell.high-contrast {
+  --text-color: #ffffff;
+  --surface-border: #ffffff;
+  --hc-bg: #000000;
+  --hc-surface: #000000;
+  --hc-text: #ffffff;
+  --hc-muted: #ffffff;
+  --hc-border: #ffffff;
+  --hc-accent: #ffd23f;
+  --hc-line: #ffffff;
+  --muted: #ffffff;
+  --line: #ffffff;
+  --surface: #000000;
+  --surface-light: #000000;
+}
+
+.app-shell.high-contrast.light-theme {
+  --text-color: #000000;
+  --surface-border: #000000;
+  --hc-bg: #ffffff;
+  --hc-surface: #ffffff;
+  --hc-text: #000000;
+  --hc-muted: #000000;
+  --hc-border: #000000;
+  --hc-accent: #000000;
+  --hc-line: #000000;
+  --muted: #000000;
+  --line: #000000;
+  --surface: #ffffff;
+  --surface-light: #ffffff;
+}
+
+/* Flat, solid backgrounds so text/borders are not washed over gradients. */
+.app-shell.high-contrast,
+.app-shell.high-contrast.light-theme {
+  background: var(--hc-bg);
+  background-image: none;
+  color: var(--hc-text);
+}
+
+.app-shell.high-contrast .main-area,
+.app-shell.high-contrast .topbar h1,
+.app-shell.high-contrast .content-section h2,
+.app-shell.high-contrast .section-heading h2,
+.app-shell.high-contrast .settings-label,
+.app-shell.high-contrast .settings-row,
+.app-shell.high-contrast .settings-text,
+.app-shell.high-contrast .version-row,
+.app-shell.high-contrast .member-copy strong,
+.app-shell.high-contrast .log-copy strong,
+.app-shell.high-contrast .status-card span,
+.app-shell.high-contrast .profile-hero h2 {
+  color: var(--hc-text);
+}
+
+/* Every muted/secondary text becomes fully readable. */
+.app-shell.high-contrast .muted,
+.app-shell.high-contrast .settings-desc,
+.app-shell.high-contrast .settings-note,
+.app-shell.high-contrast .member-copy small,
+.app-shell.high-contrast .log-copy > span,
+.app-shell.high-contrast .log-time,
+.app-shell.high-contrast .last-active,
+.app-shell.high-contrast .status-card small,
+.app-shell.high-contrast .profile-hero p,
+.app-shell.high-contrast .log-copy .log-date,
+.app-shell.high-contrast .sidebar-caption,
+.app-shell.high-contrast .sidebar-foot,
+.app-shell.high-contrast .archived-member-row small,
+.app-shell.high-contrast .system-home-line,
+.app-shell.high-contrast .front-summary small,
+.app-shell.high-contrast .fronting-row small,
+.app-shell.high-contrast .timeline-body small,
+.app-shell.high-contrast .timeline-day h3,
+.app-shell.high-contrast .empty-state p,
+.app-shell.high-contrast .checkin-banner span,
+.app-shell.high-contrast .overview-card > div > span,
+.app-shell.high-contrast .profile-layout-banner .muted {
+  color: var(--hc-muted) !important;
+}
+
+.app-shell.high-contrast .sidebar-caption,
+.app-shell.high-contrast .sidebar-foot {
+  color: var(--hc-muted) !important;
+}
+
+/* Strong, opaque borders on all surfaced areas. */
+.app-shell.high-contrast .overview-card,
+.app-shell.high-contrast .member-row,
+.app-shell.high-contrast .log-card,
+.app-shell.high-contrast .status-card,
+.app-shell.high-contrast .settings-card,
+.app-shell.high-contrast .action-tile,
+.app-shell.high-contrast .member-notes,
+.app-shell.high-contrast .modal-card,
+.app-shell.high-contrast .profile-field,
+.app-shell.high-contrast .front-summary,
+.app-shell.high-contrast .checkin-banner,
+.app-shell.high-contrast .undo-bar,
+.app-shell.high-contrast .notice,
+.app-shell.high-contrast .bulk-bar,
+.app-shell.high-contrast .tag-manager,
+.app-shell.high-contrast .duplicate-banner,
+.app-shell.high-contrast .profile-actions .pill-button,
+.app-shell.high-contrast .settings-accordion-item {
+  border: 2px solid var(--hc-border) !important;
+  background: var(--hc-surface) !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  color: var(--hc-text);
+}
+
+.app-shell.high-contrast .settings-row,
+.app-shell.high-contrast .archived-member-row {
+  border-bottom-color: var(--hc-border);
+}
+
+/* Form controls: solid fields, obvious outlines. */
+.app-shell.high-contrast
+  input:not([type='color']):not([type='range']):not([type='checkbox']):not(
+    [type='radio']
+  ),
+.app-shell.high-contrast textarea,
+.app-shell.high-contrast select,
+.app-shell.high-contrast .search-field,
+.app-shell.high-contrast .accent-picker input[type='text'] {
+  border: 2px solid var(--hc-border) !important;
+  background: var(--hc-surface) !important;
+  color: var(--hc-text) !important;
+}
+
+.app-shell.high-contrast select option {
+  background: var(--hc-surface);
+  color: var(--hc-text);
+}
+
+.app-shell.high-contrast ::placeholder {
+  color: var(--hc-muted) !important;
+  opacity: 1;
+}
+
+/* Navigation: make the active page unmistakable. */
+.app-shell.high-contrast .side-nav button,
+.app-shell.high-contrast .brand-lockup,
+.app-shell.high-contrast .side-nav button span {
+  color: var(--hc-text);
+}
+
+.app-shell.high-contrast .side-nav button.active {
+  background: var(--hc-accent);
+  background-image: none;
+  box-shadow: none;
+  color: var(--hc-bg);
+  outline: 2px solid var(--hc-border);
+}
+
+.app-shell.high-contrast .side-nav button.active span {
+  color: var(--hc-bg);
+}
+
+.app-shell.high-contrast .mobile-nav {
+  border-top: 2px solid var(--hc-border);
+  background: var(--hc-bg);
+}
+
+.app-shell.high-contrast .mobile-nav button,
+.app-shell.high-contrast .mobile-nav button small {
+  color: var(--hc-text);
+}
+
+.app-shell.high-contrast .mobile-nav button.active {
+  background: var(--hc-accent);
+  color: var(--hc-bg);
+}
+
+.app-shell.high-contrast .mobile-nav button.active small {
+  color: var(--hc-bg);
+}
+
+/* Links, actions, and pills. */
+.app-shell.high-contrast .text-button,
+.app-shell.high-contrast .inline-link,
+.app-shell.high-contrast .settings-actions > button,
+.app-shell.high-contrast .settings-file-button,
+.app-shell.high-contrast .archived-member-row button,
+.app-shell.high-contrast .log-card-actions button {
+  color: var(--hc-text) !important;
+  text-decoration: underline;
+}
+
+.app-shell.high-contrast .pill-button,
+.app-shell.high-contrast .linked-chip,
+.app-shell.high-contrast .member-pick,
+.app-shell.high-contrast .fronting-toggle {
+  border: 2px solid var(--hc-border) !important;
+  background: var(--hc-surface) !important;
+  color: var(--hc-text) !important;
+}
+
+.app-shell.high-contrast .pill-button.danger-action,
+.app-shell.high-contrast .danger-action {
+  border: 2px solid var(--hc-border) !important;
+  background: var(--hc-text) !important;
+  color: var(--hc-bg) !important;
+}
+
+.app-shell.high-contrast .primary-button {
+  border: 2px solid var(--hc-border) !important;
+  background: var(--hc-accent) !important;
+  background-image: none !important;
+  color: var(--hc-bg) !important;
+  box-shadow: none !important;
+}
+
+.app-shell.high-contrast .filter-tabs button {
+  border: 2px solid var(--hc-border);
+  background: var(--hc-surface);
+  color: var(--hc-text);
+}
+
+.app-shell.high-contrast .filter-tabs button.selected {
+  background: var(--hc-accent);
+  color: var(--hc-bg);
+}
+
+.app-shell.high-contrast .toggle {
+  border: 2px solid var(--hc-border);
+  background: var(--hc-surface);
+}
+
+.app-shell.high-contrast .toggle.on {
+  background: var(--hc-accent);
+}
+
+.app-shell.high-contrast .toggle.on i {
+  background: var(--hc-bg);
+}
+
+.app-shell.high-contrast .toggle i {
+  background: var(--hc-text);
+}
+
+.app-shell.high-contrast .toggle.on i {
+  background: var(--hc-bg);
+}
+
+.app-shell.high-contrast .fronting-pill,
+.app-shell.high-contrast .timeline-duration {
+  border: 2px solid var(--hc-border);
+  background: var(--hc-surface);
+  color: var(--hc-text);
+}
+
+.app-shell.high-contrast .avatar {
+  color: #000000;
+}
+
+/* Visible focus ring regardless of which element is focused. */
+.app-shell.high-contrast button:focus-visible,
+.app-shell.high-contrast input:focus-visible,
+.app-shell.high-contrast textarea:focus-visible,
+.app-shell.high-contrast select:focus-visible,
+.app-shell.high-contrast [tabindex]:focus-visible {
+  outline: 3px solid var(--hc-accent);
+  outline-offset: 3px;
+}
+
+.app-shell.high-contrast .notice,
+.app-shell.high-contrast .undo-bar {
+  background: var(--hc-accent) !important;
+  color: var(--hc-bg) !important;
+}
+
+.app-shell.high-contrast .notice button,
+.app-shell.high-contrast .undo-bar button {
+  color: var(--hc-bg) !important;
+}
+
+.system-settings {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+}
+
+.system-settings label {
+  display: grid;
+  gap: 6px;
+  color: #d7d1e9;
+  font-size: 0.75rem;
+}
+
+.system-settings input,
+.system-settings textarea,
+.settings-row select,
+.settings-row input[type='range'] {
+  border: 1px solid rgba(183, 162, 255, 0.18);
+  border-radius: var(--radius-sm);
+  background: #211e31;
+  color: #eeeaff;
+  padding: 9px 10px;
+}
+
+.system-settings textarea {
+  resize: vertical;
+}
+
+.archived-member-row {
+  display: flex;
+  min-height: 58px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid rgba(183, 162, 255, 0.08);
+  padding: 9px 14px;
+}
+
+.archived-member-row:last-child {
+  border-bottom: 0;
+}
+
+.archived-member-row > span {
+  display: grid;
+  gap: 3px;
+}
+
+.archived-member-row small {
+  color: var(--muted-strong);
+  font-size: 0.75rem;
+}
+
+.archived-member-row > div {
+  display: flex;
+  gap: 8px;
+}
+
+.archived-member-row button {
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: #c7b9f4;
+  font-size: 0.75rem;
+}
+
+.log-card-main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 13px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  text-align: left;
+}
+
+.log-card-actions {
+  display: flex;
+  align-self: flex-end;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.log-card-actions button {
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: #b9a7f7;
+  font-size: 0.75rem;
+}
+
+.undo-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  border: 1px solid rgba(183, 162, 255, 0.18);
+  border-radius: var(--radius-md);
+  background: rgba(137, 91, 250, 0.12);
+  color: #ddd3ff;
+  font-size: 0.75rem;
+}
+
+.undo-bar button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: #c4b1ff;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.system-avatar {
+  width: 52px;
+  height: 52px;
+  flex: none;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  object-fit: cover;
+  background: rgba(24, 22, 38, 0.5);
+}
+
+.system-home-line {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted-strong);
+  font-size: 0.75rem;
+}
+
+.front-since {
+  display: block;
+  margin-top: 3px;
+  color: var(--success);
+  font-size: 0.75rem;
+}
+
+.checkin-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 18px;
+  padding: 14px 16px;
+  border: 1px solid rgba(183, 162, 255, 0.16);
+  border-radius: var(--radius-md);
+  background: rgba(24, 22, 38, 0.55);
+}
+
+.checkin-banner strong {
+  display: block;
+  margin-bottom: 3px;
+}
+
+.checkin-banner span {
+  color: var(--muted-strong);
+  font-size: 0.75rem;
+}
+
+.checkin-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.pinned-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pinned-chips .pill-button {
+  flex: 0 0 auto;
+  padding: 0 18px;
+  min-height: 44px;
+}
+
+.select-toggle {
+  flex: 0 0 auto;
+  margin-right: 8px;
+  padding: 6px 16px;
+}
+
+.member-filters,
+.journal-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.member-filters label,
+.journal-controls label {
+  display: grid;
+  gap: 5px;
+  color: var(--muted-strong);
+  font-size: 0.75rem;
+}
+
+.member-filters select,
+.journal-controls select,
+.bulk-bar input,
+.tag-manager-actions input {
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid rgba(183, 162, 255, 0.14);
+  border-radius: var(--radius-sm);
+  background: rgba(26, 24, 40, 0.84);
+  color: #eeeaff;
+}
+
+.filter-check {
+  display: flex !important;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 8px;
+  color: #c9c2e0 !important;
+}
+
+.journal-count {
+  padding-bottom: 8px;
+  color: var(--muted-strong);
+  font-size: 0.75rem;
+}
+
+.bulk-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding: 10px 12px;
+  border: 1px solid rgba(183, 162, 255, 0.18);
+  border-radius: var(--radius-md);
+  background: rgba(137, 91, 250, 0.1);
+  font-size: 0.75rem;
+}
+
+.bulk-bar button {
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: #c4b1ff;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.duplicate-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border: 1px solid rgba(209, 138, 85, 0.35);
+  border-radius: var(--radius-md);
+  background: rgba(209, 138, 85, 0.1);
+  font-size: 0.75rem;
+}
+
+.member-row-main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 13px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pinned-icon {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #e8c96a;
+  font-size: 1.1875rem;
+  cursor: pointer;
+  padding: 4px;
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.stats-grid > div {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--profile-color) 22%, transparent);
+  border-radius: var(--radius-md);
+  background: var(--profile-surface);
+}
+
+.stats-grid small {
+  color: var(--profile-muted);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.tag-manager {
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border: 1px solid rgba(183, 162, 255, 0.12);
+  border-radius: var(--radius-md);
+  background: rgba(24, 22, 38, 0.4);
+}
+
+.tag-manager summary {
+  cursor: pointer;
+  color: #c9c2e0;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.tag-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 12px 0;
+}
+
+.tag-manager-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.75rem;
+}
+
+.tag-manager-actions input {
+  flex: 1;
+  min-width: 200px;
+}
+
+.pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 16px 0;
+  color: var(--muted-strong);
+  font-size: 0.75rem;
+}
+
+.pagination button {
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: #c4b1ff;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pagination button:disabled {
+  color: #5f5878;
+  cursor: default;
+}
+
+.linked-members {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin-top: 8px;
+  color: var(--muted-strong);
+  font-size: 0.75rem;
+}
+
+.system-avatar-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+}
+
+.system-avatar-preview img {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid rgba(183, 162, 255, 0.3);
+}
+
+.confirm-backdrop {
+  z-index: 40;
+}
+
+.confirm-card {
+  gap: 14px;
+}
+
+.confirm-card h2 {
+  margin: 0;
+  font-size: 1.1875rem;
+  font-weight: 560;
+}
+
+.confirm-card p {
+  margin: 0;
+  color: #c9c4e1;
+  font-size: 0.8125rem;
+  line-height: 1.6;
+}
+
+.confirm-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.confirm-actions button {
+  min-height: 44px;
+}
+
+.modal-title-group {
+  display: grid;
+  gap: 2px;
+}
+
+.unsaved-note {
+  color: #f4a261;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.notes-status-saving {
+  color: var(--muted);
+}
+
+.notes-status-saved {
+  color: var(--success);
+}
+
+.notes-status-failed {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.fronting-hint {
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.45;
+}
+
+.tag-filter-clear {
+  flex: none;
+  min-height: 44px;
+}
+
+.backup-warning {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border: 1px solid rgba(244, 162, 97, 0.35);
+  border-radius: var(--radius-md);
+  background: rgba(244, 162, 97, 0.1);
+  color: #d7d1e9;
+}
+
+body:has(.light-theme) {
+  background: #f5f3fa;
+}

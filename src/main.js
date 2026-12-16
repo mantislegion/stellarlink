@@ -1,4 +1,13 @@
-import { app, BrowserWindow, dialog, Menu, shell } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  crashReporter,
+  dialog,
+  Menu,
+  session,
+  shell,
+} from 'electron';
+import fs from 'node:fs';
 import path from 'node:path';
 import started from 'electron-squirrel-startup';
 
@@ -6,7 +15,24 @@ if (started) {
   app.quit();
 }
 
+// Collect local crash dumps for debugging; never upload (privacy: the app
+// is offline-only and crashes must not carry user data off-device).
+crashReporter.start({ uploadToServer: false });
+
 const isDev = Boolean(MAIN_WINDOW_VITE_DEV_SERVER_URL);
+
+// Automated tests run against an isolated profile. Electron derives
+// userData from the Windows known-folder API, so an APPDATA environment
+// override alone does not isolate localStorage from the real profile.
+const testUserDataDir = process.env.STELLARLINK_USER_DATA_DIR;
+if (testUserDataDir) {
+  app.setPath('userData', testUserDataDir);
+}
+
+// Window/taskbar icon. The bundled main process sits two levels below the
+// project root (.vite/build/main.js), in both dev and the packaged app.
+const windowIconPath = path.join(__dirname, '../../assets/icon.png');
+const windowIcon = fs.existsSync(windowIconPath) ? windowIconPath : undefined;
 
 // Keep a single instance so two windows never write the same local storage.
 const gotTheLock = app.requestSingleInstanceLock();
@@ -23,6 +49,8 @@ const createWindow = () => {
     minWidth: 360,
     minHeight: 560,
     show: false,
+    icon: windowIcon,
+    title: 'Stellarlink',
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -175,6 +203,38 @@ app.on('web-contents-created', (_event, contents) => {
 });
 
 app.whenReady().then(() => {
+  session.defaultSession.setPermissionRequestHandler(
+    (_webContents, _permission, callback) => callback(false),
+  );
+  session.defaultSession.setPermissionCheckHandler(() => false);
+
+  // Downloads (backup and member-card exports) ask where to save instead of
+  // silently landing in the OS Downloads folder.
+  session.defaultSession.on('will-download', (event, item) => {
+    // E2E tests: skip the native save dialog and write into a scratch dir.
+    const e2eDir = process.env.STELLARLINK_E2E_DOWNLOAD_DIR;
+    if (e2eDir) {
+      fs.mkdirSync(e2eDir, { recursive: true });
+      item.setSavePath(path.join(e2eDir, item.getFilename()));
+      return;
+    }
+    const extension = path.extname(item.getFilename()).replace('.', '');
+    const result = dialog.showSaveDialogSync(
+      mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined,
+      {
+        defaultPath: item.getFilename(),
+        filters: extension
+          ? [{ name: extension.toUpperCase(), extensions: [extension] }]
+          : [],
+      },
+    );
+    if (result) {
+      item.setSavePath(result);
+    } else {
+      event.preventDefault();
+    }
+  });
+
   buildMenu();
   createWindow();
 

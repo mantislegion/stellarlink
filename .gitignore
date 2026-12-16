@@ -1,11 +1,10 @@
-# Ignore everything by default; only files re-included below are published.
+# Ignore everything by default; only files needed to run the app are published.
 # Directories stay traversable so re-included files inside them can be reached.
 *
 !*/
 
 !.gitignore
 !README.md
-!LICENSE*
 !package.json
 !package-lock.json
 !index.html
@@ -18,6 +17,10 @@
 !/src/**
 !/mobile/
 !/mobile/**
+!/assets/
+!/assets/**
+!/public/
+!/public/**
 
 # Re-excluded last, so these stay out even under src/ and mobile/.
 **/node_modules/
@@ -27,15 +30,17 @@
 **/out/
 **/coverage/
 **/.nyc_output/
+**/test-results/
+**/playwright-report/
+**/*.log
 mobile/android/
 mobile/ios/
 **/*.apk
 **/*.aab
 **/*.ipa
 
-# Tests stay local.
+# Dev/test-only files stay local (not needed to run the app):
+# e2e/, playwright.config.js, .github/, .oxlintrc.json, .oxfmtrc.json,
+# icon-design/, BACKLOG.md and any *.test.* / *.spec.* files.
 **/*.test.*
 **/*.spec.*
-**/__tests__/
-**/test/
-**/tests/

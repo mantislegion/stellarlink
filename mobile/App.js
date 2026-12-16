@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AccessibilityInfo,
   Alert,
+  BackHandler,
   Image,
   KeyboardAvoidingView,
+  Linking,
   Modal,
   Platform,
   Pressable,
   ScrollView,
   StatusBar,
-  StyleSheet,
   Switch,
   Text,
   TextInput,
@@ -17,6 +19,7 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
+import * as ImagePicker from 'expo-image-picker';
 import * as Sharing from 'expo-sharing';
 import {
   archiveMember as applyArchiveMember,
@@ -26,54 +29,89 @@ import {
   bulkDeleteMembers,
   createClearedState,
   createInitialState,
+  convertSimplyPluralExport,
+  hashPin,
+  isSimplyPluralExport,
+  makePinSalt,
+  splitFrontEntry,
+  getFrontStats,
+  createFrontEntry,
   createJournal,
   createMember,
   createProfileField,
+  deleteFrontEntry,
   deleteTag,
   dismissCheckIn,
-  endFronting as applyEndFronting,
   filterMembers,
   findDuplicateMembers,
   formatDuration,
+  fontChoices,
   fromLocalInputValue,
   getCheckInStatus,
   getFrontOverview,
   getFrontTimeline,
+  groupFrontEntries,
   getMemberStats,
+  getPrimaryFronterId,
+  getRelatedMembers,
+  isValidAvatarValue,
   LEGACY_STORAGE_KEYS,
   listMemberRoles,
   listTags,
+  localDayKey,
+  MAX_AVATAR_DATA_LENGTH,
   MAX_BACKUP_BYTES,
+  mergeFrontEntries,
   mergeMembers,
   migrateState,
   profileColors,
+  parseJournalMarkdown,
   permanentlyDeleteMember,
   popUndo,
   profileLayouts,
   pushUndo,
+  reconcileFronting,
   removeFront,
   renameTag,
   restoreArchivedMember as applyRestoreArchivedMember,
   restoreDeletedMember,
   searchJournals,
+  setPrimaryFronter,
   softDeleteMember,
   sortJournals,
   STORAGE_KEY,
   toLocalInputValue,
   togglePinned,
+  switchFront,
   toggleFront,
-  updateLog,
+  updateFrontSessionGroup,
+  updateJournalEntry,
   updateMemberProfile,
   validateState,
 } from '../src/domain.js';
+import { buildStyles } from './styles.js';
+import { COLORS as DESIGN_COLORS } from '../src/designTokens.js';
 
 const STARTED_KEY = 'stellarlink.started';
 const tabs = [
-  ['home', '⌂'],
-  ['members', '✣'],
-  ['journal', '▥'],
-  ['settings', '⚙'],
+  ['home', '⌂', 'Home'],
+  ['members', '✣', 'Members'],
+  ['fronts', '◐', 'Fronts'],
+  ['journal', '▥', 'Journal'],
+  ['settings', '⚙', 'Settings'],
 ];
+const DEFAULT_APPEARANCE = {
+  backgroundColor: '#090812',
+  surfaceColor: '#171524',
+  textColor: '#eeeaff',
+  mutedColor: '#918ba8',
+  nameColor: '#eeeaff',
+  roleColor: '#918ba8',
+  avatarSize: 112,
+  nameSize: 21,
+  roleSize: 11,
+  spacing: 16,
+};
 const tutorialSteps = [
   {
     title: 'Your home',
@@ -81,7 +119,7 @@ const tutorialSteps = [
   },
   {
     title: 'Profiles',
-    text: 'Create members, personalize their profiles, and add your own fields.',
+    text: 'Create members, personalize their profiles, and add your own fields. Tap below to add your first member.',
   },
   {
     title: 'Journal',
@@ -93,6 +131,16 @@ const tutorialSteps = [
   },
 ];
 
+const THEME_PRESETS = [
+  { name: 'Midnight', darkMode: true, accent: '#895bfa' },
+  { name: 'Forest', darkMode: true, accent: '#46b17c' },
+  { name: 'Ocean', darkMode: true, accent: '#3f8fd2' },
+  { name: 'Sunset', darkMode: true, accent: '#e07a5f' },
+  { name: 'Paper', darkMode: false, accent: '#5b439e' },
+  { name: 'Meadow', darkMode: false, accent: '#2e7d4f' },
+  { name: 'Blush', darkMode: false, accent: '#b23a5e' },
+];
+
 async function readStoredState() {
   const [saved, ...values] = await Promise.all([
     AsyncStorage.getItem(STORAGE_KEY),
@@ -102,6 +150,9 @@ async function readStoredState() {
   const didStart = values.pop();
   const legacy = values.find(Boolean);
   const raw = saved || legacy;
+  if (raw && raw.length > MAX_BACKUP_BYTES) {
+    throw new Error('Saved data is too large to load.');
+  }
   return {
     data: raw
       ? validateState(migrateState(JSON.parse(raw)))
@@ -111,17 +162,22 @@ async function readStoredState() {
 }
 
 const palette = {
-  background: '#090812',
-  surface: '#171524',
-  surfaceRaised: '#211e31',
-  border: 'rgba(183,162,255,0.12)',
-  text: '#eeeaff',
-  muted: '#918ba8',
-  accent: '#895bfa',
-  purpleText: '#c4b1ff',
+  background: DESIGN_COLORS.background,
+  surface: DESIGN_COLORS.surface,
+  surfaceRaised: DESIGN_COLORS.surfaceRaised,
+  border: DESIGN_COLORS.border,
+  text: DESIGN_COLORS.text,
+  muted: DESIGN_COLORS.muted,
+  accent: DESIGN_COLORS.accent,
+  purpleText: DESIGN_COLORS.purpleText,
+  dangerText: DESIGN_COLORS.dangerText,
+  success: DESIGN_COLORS.success,
+  danger: DESIGN_COLORS.danger,
 };
 
 function Avatar({ member, large = false, customSize }) {
+  const avatarUrl = member?.avatarUrl;
+  const showImage = Boolean(avatarUrl) && isValidAvatarValue(avatarUrl);
   return (
     <View
       style={[
@@ -135,16 +191,34 @@ function Avatar({ member, large = false, customSize }) {
         member && { borderColor: member.color },
       ]}
     >
-      <Text
-        style={[
-          styles.avatarText,
-          large && styles.avatarTextLarge,
-          customSize && { fontSize: customSize * 0.5 },
-          member && { color: member.symbolColor },
-        ]}
-      >
-        {member?.symbol ?? '✦'}
-      </Text>
+      {showImage ? (
+        <Image
+          source={{ uri: avatarUrl }}
+          style={
+            customSize
+              ? {
+                  width: customSize,
+                  height: customSize,
+                  borderRadius: customSize / 2,
+                }
+              : large
+                ? styles.avatarImageLarge
+                : styles.avatarImage
+          }
+          accessibilityLabel=""
+        />
+      ) : (
+        <Text
+          style={[
+            styles.avatarText,
+            large && styles.avatarTextLarge,
+            customSize && { fontSize: customSize * 0.5 },
+            member && { color: member.symbolColor },
+          ]}
+        >
+          {member?.symbol ?? '✦'}
+        </Text>
+      )}
     </View>
   );
 }
@@ -200,21 +274,246 @@ function SectionTitle({ children, action, theme = palette }) {
   );
 }
 
+function AppLockScreen({ onUnlock, systemName, theme }) {
+  const [pin, setPin] = useState('');
+  const [error, setError] = useState('');
+  function submit() {
+    if (onUnlock(pin)) {
+      setPin('');
+      setError('');
+    } else {
+      setError('Incorrect PIN. Try again.');
+      setPin('');
+    }
+  }
+  return (
+    <View style={[styles.welcome, { backgroundColor: theme.background }]}>
+      <StatusBar
+        barStyle={
+          theme.background === '#090812' ? 'light-content' : 'dark-content'
+        }
+      />
+      <Text style={[styles.welcomeStar, { color: theme.accent }]}>✦</Text>
+      <Text style={[styles.brandTitle, { color: theme.text }]}>
+        {systemName}
+      </Text>
+      <Text style={[styles.muted, { color: theme.muted, textAlign: 'center' }]}>
+        Stellarlink is locked. Enter your PIN to continue.
+      </Text>
+      <TextInput
+        style={[
+          styles.formInput,
+          {
+            backgroundColor: theme.surface,
+            borderColor: theme.border,
+            color: theme.text,
+            minWidth: 220,
+            textAlign: 'center',
+          },
+        ]}
+        value={pin}
+        onChangeText={setPin}
+        keyboardType="number-pad"
+        secureTextEntry
+        autoFocus
+        accessibilityLabel="App PIN"
+        placeholder="PIN"
+        placeholderTextColor={theme.muted}
+        onSubmitEditing={submit}
+      />
+      {error ? (
+        <Text style={[styles.errorText, { color: theme.dangerText }]}>
+          {error}
+        </Text>
+      ) : null}
+      <ActionButton
+        style={[styles.welcomeButton, { opacity: pin ? 1 : 0.5 }]}
+        textColor="#fff"
+        disabled={!pin}
+        onPress={submit}
+        accessibilityLabel="Unlock"
+      >
+        Unlock
+      </ActionButton>
+      <Text style={[styles.muted, { color: theme.muted, textAlign: 'center' }]}>
+        Data stays on this device and is not app-encrypted. Protect your device
+        with its screen lock.
+      </Text>
+    </View>
+  );
+}
+
+function MobileSystemMap({ member, related, theme, onOpen }) {
+  const centerX = 165;
+  const centerY = 80;
+  const radiusX = 112;
+  const radiusY = 52;
+  return (
+    <View
+      style={{ height: 170, position: 'relative', marginBottom: 10 }}
+      accessibilityLabel={`Relationship map for ${member.name}`}
+    >
+      {related.map((entry, index) => {
+        const angle =
+          related.length === 1
+            ? -Math.PI / 2
+            : -Math.PI / 2 + (index / related.length) * Math.PI * 2;
+        const x = centerX + Math.cos(angle) * radiusX;
+        const y = centerY + Math.sin(angle) * radiusY;
+        const distance = Math.hypot(x - centerX, y - centerY);
+        return (
+          <View
+            key={entry.memberId}
+            style={{
+              position: 'absolute',
+              left: centerX,
+              top: centerY,
+              width: distance,
+              height: 2,
+              backgroundColor: entry.member.color,
+              opacity: 0.55,
+              transform: [
+                { translateX: -distance / 2 },
+                { rotate: `${angle}rad` },
+              ],
+            }}
+          />
+        );
+      })}
+      <View
+        style={{ position: 'absolute', left: centerX - 22, top: centerY - 22 }}
+      >
+        <Avatar member={member} customSize={44} />
+      </View>
+      {related.map((entry, index) => {
+        const angle =
+          related.length === 1
+            ? -Math.PI / 2
+            : -Math.PI / 2 + (index / related.length) * Math.PI * 2;
+        const x = centerX + Math.cos(angle) * radiusX;
+        const y = centerY + Math.sin(angle) * radiusY;
+        return (
+          <Pressable
+            key={entry.memberId}
+            style={{ position: 'absolute', left: x - 20, top: y - 20 }}
+            accessibilityRole="button"
+            accessibilityLabel={`View ${entry.member.name} profile`}
+            onPress={() => onOpen(entry.memberId)}
+          >
+            <Avatar member={entry.member} customSize={40} />
+          </Pressable>
+        );
+      })}
+      <Text
+        style={{
+          position: 'absolute',
+          left: centerX - 60,
+          top: centerY + 26,
+          width: 120,
+          textAlign: 'center',
+          color: theme.muted,
+          fontSize: 12,
+        }}
+        numberOfLines={1}
+      >
+        {member.name}
+      </Text>
+    </View>
+  );
+}
+
+function MobileFrontWeekStats({ data, now, theme }) {
+  const stats = getFrontStats(data, now);
+  const maxDayMs = Math.max(...stats.week.map((day) => day.totalMs), 1);
+  const totalMs = stats.week.reduce((sum, day) => sum + day.totalMs, 0);
+  return (
+    <View
+      style={[
+        styles.settingsCard,
+        { backgroundColor: theme.surface, padding: 13, gap: 10 },
+      ]}
+    >
+      <Text style={[styles.muted, { color: theme.muted }]}>
+        Fronting this week ·{' '}
+        {totalMs > 0 ? formatDuration(totalMs) : 'no fronting yet'}
+      </Text>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'flex-end',
+          gap: 8,
+          height: 56,
+        }}
+      >
+        {stats.week.map((day) => (
+          <View
+            key={day.dayMs}
+            style={{ flex: 1, alignItems: 'center', gap: 4 }}
+          >
+            <View
+              style={{
+                width: 18,
+                height: Math.max(4, Math.round((day.totalMs / maxDayMs) * 40)),
+                borderRadius: 4,
+                backgroundColor: theme.accent,
+                opacity: day.totalMs > 0 ? 1 : 0.25,
+              }}
+            />
+            <Text style={[styles.muted, { color: theme.muted, fontSize: 11 }]}>
+              {new Date(day.dayMs).toLocaleDateString([], {
+                weekday: 'narrow',
+              })}
+            </Text>
+          </View>
+        ))}
+      </View>
+      {stats.members.length > 0 ? (
+        <Text style={{ color: theme.text, fontSize: 13 }}>
+          {stats.members
+            .slice(0, 3)
+            .map(
+              ({ member, totalMs: memberMs }) =>
+                `${member.name} ${formatDuration(memberMs)}`,
+            )
+            .join(' · ')}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
 function App() {
   const [data, setData] = useState(null);
   const [ready, setReady] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [started, setStarted] = useState(false);
   const [tutorialStep, setTutorialStep] = useState(null);
+  const [onboardingStep, setOnboardingStep] = useState(null);
   const [screen, setScreen] = useState('home');
   const [selectedMemberId, setSelectedMemberId] = useState(null);
   const [modal, setModal] = useState(null);
-  const [search, setSearch] = useState('');
-  const [notice, setNotice] = useState('');
+  const [memberSearch, setMemberSearch] = useState('');
+  const [journalSearch, setJournalSearch] = useState('');
+  const [journalTagFilter, setJournalTagFilter] = useState(null);
+  const [frontModal, setFrontModal] = useState(null);
+  const [frontMergeSelection, setFrontMergeSelection] = useState(
+    () => new Set(),
+  );
+  const [recolorMemberId, setRecolorMemberId] = useState(null);
+  const [journalMemberFilter, setJournalMemberFilter] = useState(null);
+  const [frontsMemberFilter, setFrontsMemberFilter] = useState('all');
+  const [journalDefaultMemberId, setJournalDefaultMemberId] = useState(null);
+  const [notice, setNoticeState] = useState('');
+  const [noticeKind, setNoticeKind] = useState('info');
+  const [accentHex, setAccentHex] = useState('');
+  const [systemColorHex, setSystemColorHex] = useState('');
   const [selectedJournalId, setSelectedJournalId] = useState(null);
   const [editingJournalId, setEditingJournalId] = useState(null);
   const [undoCount, setUndoCount] = useState(0);
   const undoPastRef = useRef([]);
+  const burstUndoRef = useRef({});
+  const navStackRef = useRef(['home']);
+  const navSuppressedRef = useRef(false);
   const [memberSort, setMemberSort] = useState('name');
   const [memberRole, setMemberRole] = useState('all');
   const [frontingOnly, setFrontingOnly] = useState(false);
@@ -231,10 +530,51 @@ function App() {
   const notesDraftRef = useRef('');
   const notesMemberRef = useRef(null);
   const notesTimerRef = useRef(null);
+  const [appLock, setAppLock] = useState(null);
+  const [locked, setLocked] = useState(false);
+  const [lastBackupAt, setLastBackupAt] = useState('');
+  const [lockPin, setLockPin] = useState('');
+  const [lockPinConfirm, setLockPinConfirm] = useState('');
+  const [lockCurrentPin, setLockCurrentPin] = useState('');
+  const [lockError, setLockError] = useState('');
+  const [lockNotice, setLockNotice] = useState('');
+
+  function cloneState(snapshot) {
+    return snapshot ? JSON.parse(JSON.stringify(snapshot)) : snapshot;
+  }
 
   function pushUndoSnapshot(snapshot) {
-    undoPastRef.current = pushUndo(undoPastRef.current, snapshot ?? data);
+    undoPastRef.current = pushUndo(
+      undoPastRef.current,
+      cloneState(snapshot ?? data),
+    );
     setUndoCount(undoPastRef.current.length);
+  }
+
+  function pushBurstUndo(key) {
+    const now = Date.now();
+    if (now - (burstUndoRef.current[key] || 0) > 1500) {
+      burstUndoRef.current[key] = now;
+      pushUndoSnapshot();
+    }
+  }
+
+  // Single entry point for state mutations: always snapshot for undo
+  // BEFORE applying the change, so no call site can forget (or misorder)
+  // the undo push. Burst variants collapse rapid repeats into one entry.
+  function pushAndSet(next) {
+    pushUndoSnapshot();
+    setData(next);
+  }
+
+  function burstAndSet(key, next) {
+    pushBurstUndo(key);
+    setData(next);
+  }
+
+  function showNotice(text, kind = 'info') {
+    setNoticeState(text);
+    setNoticeKind(kind);
   }
 
   function undoLast() {
@@ -245,17 +585,203 @@ function App() {
     setData(snapshot);
     setSelectedMemberIds(new Set());
     setSelectedJournalIds(new Set());
-    setNotice('Undone.');
+    showNotice('Undone.');
   }
 
   function applyFrontingChange(nextState, message) {
-    pushUndoSnapshot();
-    setData(nextState);
-    setNotice(message);
+    pushAndSet(nextState);
+    showNotice(message);
+  }
+
+  function saveFrontEntry(
+    memberIds,
+    startedAt,
+    endedAt,
+    entryId = null,
+    meta = {},
+  ) {
+    try {
+      let next;
+      if (entryId !== null) {
+        next = updateFrontSessionGroup(data, entryId, {
+          memberId: memberIds[0],
+          startedAt,
+          endedAt,
+          note: meta.note ?? '',
+          tags: meta.tags ?? [],
+          approximate: meta.approximate === true,
+        });
+      } else if (!endedAt && startedAt === undefined) {
+        const alreadyFronting = new Set(data.frontingMemberIds ?? []);
+        const fresh = memberIds.filter((id) => !alreadyFronting.has(id));
+        if (fresh.length === 0) {
+          setFrontModal(null);
+          showNotice('Those members are already fronting.');
+          return;
+        }
+        next = createFrontEntry(data, fresh, undefined, '', meta);
+      } else {
+        next = createFrontEntry(data, memberIds, startedAt, endedAt, meta);
+      }
+      validateState(next);
+      pushAndSet(next);
+      setFrontModal(null);
+      showNotice(
+        entryId !== null
+          ? 'Front entry updated.'
+          : endedAt
+            ? 'Past fronting session added.'
+            : memberIds.length === 1
+              ? `${memberById.get(memberIds[0])?.name ?? 'Member'} is now fronting.`
+              : 'Fronting session started.',
+      );
+    } catch (saveError) {
+      showNotice(
+        saveError instanceof Error
+          ? saveError.message
+          : 'Could not save front entry.',
+        'error',
+      );
+    }
+  }
+
+  function splitFrontEntryById(sessionId, splitAt) {
+    const next = splitFrontEntry(data, sessionId, splitAt);
+    validateState(next);
+    pushAndSet(next);
+    setFrontModal(null);
+    showNotice('Front session split.');
+  }
+
+  function toggleFrontMerge(group) {
+    setFrontMergeSelection((current) => {
+      const next = new Set(current);
+      const selected = group.sessionIds.every((id) => next.has(id));
+      group.sessionIds.forEach((id) =>
+        selected ? next.delete(id) : next.add(id),
+      );
+      return next;
+    });
+  }
+
+  function mergeSelectedFrontEntries() {
+    if (frontMergeSelection.size < 2) return;
+    Alert.alert(
+      'Merge sessions?',
+      `Merge ${frontMergeSelection.size} selected sessions into one?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Merge',
+          onPress: () => {
+            try {
+              const next = mergeFrontEntries(data, [...frontMergeSelection]);
+              validateState(next);
+              pushAndSet(next);
+              setFrontMergeSelection(new Set());
+              showNotice('Front sessions merged.');
+            } catch (mergeError) {
+              showNotice(
+                mergeError instanceof Error
+                  ? mergeError.message
+                  : 'Could not merge sessions.',
+                'error',
+              );
+            }
+          },
+        },
+      ],
+    );
+  }
+
+  function makeFrontPrimary(group, memberId) {
+    try {
+      const next = setPrimaryFronter(data, group.sessionIds[0], memberId);
+      validateState(next);
+      pushAndSet(next);
+      showNotice(
+        `${memberById.get(memberId)?.name ?? 'Member'} is now primary.`,
+      );
+    } catch (primaryError) {
+      showNotice(
+        primaryError instanceof Error
+          ? primaryError.message
+          : 'Could not update primary.',
+        'error',
+      );
+    }
+  }
+
+  function switchToFront(memberId) {
+    const name = memberById.get(memberId)?.name ?? 'Member';
+    applyFrontingChange(
+      switchFront(data, memberId),
+      `${name} is now fronting.`,
+    );
+  }
+
+  async function setAppPin(pin) {
+    const salt = makePinSalt();
+    const lock = { salt, hash: hashPin(pin, salt) };
+    setAppLock(lock);
+    setLocked(false);
+    await AsyncStorage.setItem('stellarlink.appLock', JSON.stringify(lock));
+  }
+
+  async function clearAppPin() {
+    setAppLock(null);
+    setLocked(false);
+    await AsyncStorage.removeItem('stellarlink.appLock');
+  }
+
+  function verifyAppPin(pin) {
+    return Boolean(appLock) && hashPin(pin, appLock.salt) === appLock.hash;
+  }
+
+  function unlockWithPin(pin) {
+    if (!appLock) return true;
+    if (verifyAppPin(pin)) {
+      setLocked(false);
+      return true;
+    }
+    return false;
+  }
+
+  async function recordBackup() {
+    const stamp = new Date().toISOString();
+    setLastBackupAt(stamp);
+    try {
+      await AsyncStorage.setItem('stellarlink.lastBackupAt', stamp);
+    } catch {
+      // Best-effort reminder only.
+    }
   }
 
   useEffect(() => {
     let active = true;
+    (async () => {
+      try {
+        const [lockRaw, backupStamp] = await Promise.all([
+          AsyncStorage.getItem('stellarlink.appLock'),
+          AsyncStorage.getItem('stellarlink.lastBackupAt'),
+        ]);
+        if (!active) return;
+        if (backupStamp) setLastBackupAt(backupStamp);
+        if (lockRaw) {
+          const parsed = JSON.parse(lockRaw);
+          if (
+            parsed &&
+            typeof parsed.salt === 'string' &&
+            typeof parsed.hash === 'string'
+          ) {
+            setAppLock(parsed);
+            setLocked(true);
+          }
+        }
+      } catch {
+        // Lock settings are best-effort; data loading continues below.
+      }
+    })();
     readStoredState()
       .then(({ data: loadedData, started: didStart }) => {
         if (!active) return;
@@ -287,7 +813,7 @@ function App() {
     AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(data))
       .then(() => AsyncStorage.multiRemove(LEGACY_STORAGE_KEYS))
       .catch((error) => {
-        setNotice(`Could not save local data: ${error.message}`);
+        showNotice(`Could not save local data: ${error.message}`, 'error');
       });
   }, [data, ready, loadError]);
 
@@ -295,16 +821,21 @@ function App() {
     () => new Map((data?.members ?? []).map((member) => [member.id, member])),
     [data?.members],
   );
+  function journalAuthors(journal) {
+    return (journal?.linkedMemberIds ?? [])
+      .map((id) => memberById.get(id))
+      .filter(Boolean);
+  }
   const recentJournals = useMemo(
     () =>
       [...(data?.journals ?? [])]
         .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))
-        .slice(0, 4)
         .map((journal) => ({
           journal,
-          member: memberById.get(journal.memberId),
+          member: memberById.get(journal.linkedMemberIds?.[0]),
         }))
-        .filter((entry) => entry.member),
+        .filter((entry) => entry.member)
+        .slice(0, 4),
     [data?.journals, memberById],
   );
   const selectedMember = selectedMemberId
@@ -321,6 +852,44 @@ function App() {
     if (!selectedMemberId || !data) return [];
     return getFrontTimeline(data, selectedMemberId);
   }, [selectedMemberId, data]);
+  const frontGroups = useMemo(
+    () => (data ? groupFrontEntries(frontOverview.entries) : []),
+    [data, frontOverview],
+  );
+  const ongoingGroups = frontGroups.filter((group) => group.ongoing);
+  const frontsFiltered =
+    frontsMemberFilter === 'all'
+      ? frontGroups.filter((group) => !group.ongoing)
+      : frontGroups.filter(
+          (group) =>
+            !group.ongoing && group.memberIds.includes(frontsMemberFilter),
+        );
+  const frontsGrouped = useMemo(
+    () => groupEntriesByDay(frontsFiltered),
+    [frontsFiltered],
+  );
+  const memberTimelineGrouped = useMemo(
+    () =>
+      groupEntriesByDay(
+        [...memberFrontTimeline].sort(
+          (a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt),
+        ),
+      ),
+    [memberFrontTimeline],
+  );
+  useMemo(() => {
+    styles = buildStyles(
+      palette,
+      data?.settings?.accent || palette.accent,
+      (data?.settings?.fontSize || 16) / 16,
+      fontFamilyForChoice(data?.settings?.fontChoice),
+    );
+    return styles;
+  }, [
+    data?.settings?.accent,
+    data?.settings?.fontSize,
+    data?.settings?.fontChoice,
+  ]);
   const selectedStats =
     selectedMember && data ? getMemberStats(data, selectedMember.id) : null;
   const selectedOpenSession = selectedMember
@@ -333,8 +902,55 @@ function App() {
     setScreen(nextScreen);
     setSelectedMemberId(null);
     setSelectedJournalId(null);
-    setSearch('');
-    setNotice('');
+    setMemberSearch('');
+    setJournalSearch('');
+    setJournalMemberFilter(null);
+    setFrontsMemberFilter('all');
+    showNotice('');
+  }
+
+  function goBack() {
+    const stack = navStackRef.current;
+    if (stack.length <= 1) return false;
+    stack.pop();
+    const destination = stack[stack.length - 1] || 'home';
+    navSuppressedRef.current = true;
+    setScreen(destination);
+    if (destination !== 'member') setSelectedMemberId(null);
+    if (destination !== 'journal-detail') setSelectedJournalId(null);
+    return true;
+  }
+
+  useEffect(() => {
+    if (navSuppressedRef.current) {
+      navSuppressedRef.current = false;
+      return;
+    }
+    const stack = navStackRef.current;
+    if (stack[stack.length - 1] !== screen) {
+      stack.push(screen);
+      if (stack.length > 30) stack.shift();
+    }
+  }, [screen]);
+
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener(
+      'hardwareBackPress',
+      () => {
+        if (tutorialStep !== null) {
+          setTutorialStep(null);
+          return true;
+        }
+        if (modal) return false;
+        return goBack();
+      },
+    );
+    return () => subscription.remove();
+  }, [tutorialStep, modal, screen, selectedMemberId, selectedJournalId]);
+
+  function openJournalModal(memberId = null) {
+    setJournalDefaultMemberId(memberId);
+    setModal('journal');
   }
 
   function openJournal(journalId) {
@@ -342,13 +958,10 @@ function App() {
     setScreen('journal-detail');
   }
 
-  function updateMember(memberId, updates) {
-    setData((current) => ({
-      ...current,
-      members: current.members.map((member) =>
-        member.id === memberId ? { ...member, ...updates } : member,
-      ),
-    }));
+  function filterJournalsByTag(tag) {
+    setJournalTagFilter(tag);
+    setJournalVisibleCount(10);
+    navigate('journal');
   }
 
   function flushNotesDraft() {
@@ -360,114 +973,148 @@ function App() {
       clearTimeout(notesTimerRef.current);
       notesTimerRef.current = null;
     }
-    updateMember(memberId, { notes: draft });
-  }
-
-  function updateSystemProfile(updates) {
-    setData((current) => ({
+    burstAndSet('notes', (current) => ({
       ...current,
-      systemProfile: { ...current.systemProfile, ...updates },
+      members: current.members.map((member) =>
+        member.id === memberId ? { ...member, notes: draft } : member,
+      ),
     }));
   }
 
-  function saveJournal(memberId, notes, tagsText, linkedMemberIds = [], when) {
+  function updateSystemProfile(updates) {
+    burstAndSet('systemProfile', (current) => ({
+      ...current,
+      systemProfile: {
+        ...current.systemProfile,
+        ...updates,
+        ...(updates.tag !== undefined
+          ? { tag: String(updates.tag).slice(0, 12) }
+          : {}),
+      },
+    }));
+  }
+
+  function updateSettings(updates) {
+    burstAndSet('settings', (current) => ({
+      ...current,
+      settings: { ...current.settings, ...updates },
+    }));
+  }
+
+  function saveJournal(authorIds, notes, tagsText, title = '', when) {
+    const timestamp = when ? fromLocalInputValue(when) : undefined;
+    const tags = String(tagsText ?? '')
+      .split(',')
+      .map((tag) => tag.trim())
+      .filter(Boolean);
+    const wasEditing = editingJournalId;
     try {
-      const timestamp = when ? fromLocalInputValue(when) : undefined;
-      const tags = String(tagsText ?? '')
-        .split(',')
-        .map((tag) => tag.trim())
-        .filter(Boolean);
-      const wasEditing = editingJournalId;
-      pushUndoSnapshot();
-      setData((current) => {
-        if (wasEditing) {
-          return {
-            ...current,
-            journals: current.journals.map((journal) =>
+      const next = wasEditing
+        ? {
+            ...data,
+            journals: data.journals.map((journal) =>
               journal.id === wasEditing
-                ? updateLog(journal, {
-                    memberId,
+                ? updateJournalEntry(journal, {
+                    linkedMemberIds: authorIds,
+                    title,
                     notes,
                     tags,
-                    linkedMemberIds,
                     ...(timestamp ? { timestamp } : {}),
                   })
                 : journal,
             ),
+          }
+        : {
+            ...data,
+            journals: [
+              createJournal(notes, tags, authorIds, { title, timestamp }),
+              ...data.journals,
+            ],
           };
-        }
-        const journal = createJournal(memberId, notes, tags, linkedMemberIds, {
-          timestamp,
-        });
-        return { ...current, journals: [journal, ...current.journals] };
-      });
-      setModal(null);
-      setEditingJournalId(null);
-      setNotice(
-        wasEditing ? 'Journal updated.' : 'Journal saved on this device.',
+      validateState(next);
+      pushAndSet(next);
+    } catch (saveError) {
+      showNotice(
+        saveError instanceof Error
+          ? saveError.message
+          : 'Could not save journal entry.',
+        'error',
       );
-    } catch (error) {
-      Alert.alert('Could not save journal', error.message);
+      return;
     }
+    setModal(null);
+    setEditingJournalId(null);
+    showNotice(
+      wasEditing ? 'Journal updated.' : 'Journal saved on this device.',
+    );
   }
 
   function saveMember(name, role) {
-    try {
-      const member = createMember(name, role);
-      setData((current) => ({
-        ...current,
-        members: [...current.members, member],
-      }));
-      setModal(null);
-      setNotice(`${member.name} was added.`);
-    } catch (error) {
-      Alert.alert('Could not add member', error.message);
-    }
+    const member = createMember(name, role);
+    pushAndSet((current) => ({
+      ...current,
+      members: [...current.members, member],
+    }));
+    setModal(null);
+    showNotice(`${member.name} was added.`);
   }
 
   function saveProfile(memberId, updates) {
+    const nextState = updateMemberProfile(data, memberId, updates);
+    validateState(nextState);
+    pushAndSet(nextState);
+    setModal(null);
+    showNotice('Profile saved on this device.');
+  }
+
+  function applyMemberColor(member, color) {
     try {
-      const nextState = updateMemberProfile(data, memberId, updates);
+      const nextState = updateMemberProfile(data, member.id, { color });
       validateState(nextState);
-      pushUndoSnapshot();
-      setData(nextState);
-      setModal(null);
-      setNotice('Profile saved on this device.');
-    } catch (error) {
-      Alert.alert('Could not save profile', error.message);
+      pushAndSet(nextState);
+      setRecolorMemberId(null);
+      showNotice(`${member.name}'s color updated.`);
+    } catch (colorError) {
+      showNotice(
+        colorError instanceof Error
+          ? colorError.message
+          : 'Could not update color.',
+        'error',
+      );
     }
   }
 
   function archiveSelectedMember(member) {
-    Alert.alert('Archive member', `Move ${member.name} to archived members?`, [
-      { text: 'cancel', style: 'cancel' },
-      {
-        text: 'archive',
-        style: 'destructive',
-        onPress: () => {
-          pushUndoSnapshot();
-          setData((current) => applyArchiveMember(current, member.id));
-          navigate('members');
-          setNotice(`${member.name} was archived.`);
+    Alert.alert(
+      'Archive member',
+      `Move ${member.name} to archived members? You can restore them from Settings, and Undo is available right after archiving.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Archive',
+          onPress: () => {
+            pushAndSet((current) => applyArchiveMember(current, member.id));
+            navigate('members');
+            showNotice(`${member.name} was archived.`);
+          },
         },
-      },
-    ]);
+      ],
+    );
   }
 
   function softDeleteSelectedMember(member) {
     Alert.alert(
       'Delete member',
-      `Move ${member.name} to recently deleted? You can restore them from Settings.`,
+      `Move ${member.name} to recently deleted? You can restore them from Settings, and Undo is available right after deleting.`,
       [
-        { text: 'cancel', style: 'cancel' },
+        { text: 'Cancel', style: 'cancel' },
         {
-          text: 'delete',
+          text: 'Delete',
           style: 'destructive',
           onPress: () => {
-            pushUndoSnapshot();
-            setData((current) => softDeleteMember(current, member.id));
+            pushAndSet((current) => softDeleteMember(current, member.id));
             navigate('members');
-            setNotice(`${member.name} was moved to recently deleted.`);
+            showNotice(`${member.name} was moved to recently deleted.`);
           },
         },
       ],
@@ -496,21 +1143,19 @@ function App() {
     const ids = [...selectedMemberIds];
     if (ids.length === 0) return;
     const finish = (nextState, message) => {
-      pushUndoSnapshot();
-      setData(nextState);
-      setNotice(message);
+      pushAndSet(nextState);
+      showNotice(message);
       setSelectedMemberIds(new Set());
       setMemberSelectMode(false);
     };
     if (action === 'archive') {
       Alert.alert(
         'Archive members',
-        `Archive ${ids.length} selected members?`,
+        `Archive ${ids.length} selected members? You can restore them from Settings, and Undo is available right after archiving.`,
         [
-          { text: 'cancel', style: 'cancel' },
+          { text: 'Cancel', style: 'cancel' },
           {
-            text: 'archive',
-            style: 'destructive',
+            text: 'Archive',
             onPress: () =>
               finish(
                 bulkArchiveMembers(data, ids),
@@ -522,11 +1167,11 @@ function App() {
     } else if (action === 'delete') {
       Alert.alert(
         'Delete members',
-        `Move ${ids.length} selected members to recently deleted?`,
+        `Move ${ids.length} selected members to recently deleted? You can restore them from Settings, and Undo is available right after deleting.`,
         [
-          { text: 'cancel', style: 'cancel' },
+          { text: 'Cancel', style: 'cancel' },
           {
-            text: 'delete',
+            text: 'Delete',
             style: 'destructive',
             onPress: () =>
               finish(
@@ -552,16 +1197,15 @@ function App() {
     if (action === 'delete') {
       Alert.alert(
         'Delete journal entries',
-        `Delete ${ids.length} selected journal entries?`,
+        `Delete ${ids.length} selected journal entries? This permanently deletes them. Undo is available right after deleting.`,
         [
-          { text: 'cancel', style: 'cancel' },
+          { text: 'Cancel', style: 'cancel' },
           {
-            text: 'delete',
+            text: 'Delete',
             style: 'destructive',
             onPress: () => {
-              pushUndoSnapshot();
-              setData(bulkDeleteJournals(data, ids));
-              setNotice(`${ids.length} journal entries deleted.`);
+              pushAndSet(bulkDeleteJournals(data, ids));
+              showNotice(`${ids.length} journal entries deleted.`);
               setSelectedJournalIds(new Set());
               setJournalSelectMode(false);
             },
@@ -574,10 +1218,9 @@ function App() {
         Alert.alert('Add tag', 'Enter a tag to add.');
         return;
       }
-      pushUndoSnapshot();
-      setData(bulkAddTag(data, { journalIds: ids }, tag));
+      pushAndSet(bulkAddTag(data, { journalIds: ids }, tag));
       setBulkTagName('');
-      setNotice(`Tag added to ${ids.length} entries.`);
+      showNotice(`Tag added to ${ids.length} entries.`);
       setSelectedJournalIds(new Set());
       setJournalSelectMode(false);
     }
@@ -594,17 +1237,16 @@ function App() {
       'Merge duplicates',
       `Merge ${others} into ${keep?.name}? Their logs, journal entries, and fronting history move to ${keep.name}.`,
       [
-        { text: 'cancel', style: 'cancel' },
+        { text: 'Cancel', style: 'cancel' },
         {
-          text: 'merge',
+          text: 'Merge',
           onPress: () => {
-            pushUndoSnapshot();
             let next = data;
             for (const mergeId of restIds)
               next = mergeMembers(next, keepId, mergeId);
-            setData(next);
+            pushAndSet(next);
             if (restIds.includes(selectedMemberId)) setSelectedMemberId(keepId);
-            setNotice('Duplicate members merged.');
+            showNotice('Duplicate members merged.');
           },
         },
       ],
@@ -621,11 +1263,10 @@ function App() {
       );
       return;
     }
-    pushUndoSnapshot();
-    setData(renameTag(data, from, to));
+    pushAndSet(renameTag(data, from, to));
     setTagName('');
     setTagNewName('');
-    setNotice('Tag updated across logs and journal entries.');
+    showNotice('Tag updated across logs and journal entries.');
   }
 
   function applyTagDelete() {
@@ -634,28 +1275,49 @@ function App() {
       Alert.alert('Delete tag', 'Choose a tag to delete.');
       return;
     }
-    Alert.alert('Delete tag', `Remove the "${from}" tag from all entries?`, [
-      { text: 'cancel', style: 'cancel' },
-      {
-        text: 'delete',
-        style: 'destructive',
-        onPress: () => {
-          pushUndoSnapshot();
-          setData(deleteTag(data, from));
-          setTagName('');
-          setNotice('Tag deleted.');
+    Alert.alert(
+      'Delete tag',
+      `Remove the "${from}" tag from all entries? Undo is available right after deleting.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => {
+            pushAndSet(deleteTag(data, from));
+            setTagName('');
+            showNotice('Tag deleted.');
+          },
         },
-      },
-    ]);
+      ],
+    );
+  }
+
+  function addMemberFromOnboarding(name, role) {
+    const member = createMember(name, role);
+    pushAndSet((current) => ({
+      ...current,
+      members: [...current.members, member],
+    }));
+    return member;
+  }
+
+  function setFrontingFromOnboarding(ids) {
+    if (!ids.length) return;
+    pushAndSet((current) => createFrontEntry(current, ids, undefined, ''));
   }
 
   async function startApp(showTutorial = false) {
     try {
       await AsyncStorage.setItem(STARTED_KEY, 'yes');
       setStarted(true);
-      if (showTutorial) setTutorialStep(0);
+      if (showTutorial) {
+        setTutorialStep(0);
+      } else if ((data?.members ?? []).length === 0) {
+        setOnboardingStep(0);
+      }
     } catch (error) {
-      setNotice(`Could not save this setting: ${error.message}`);
+      showNotice(`Could not save this setting: ${error.message}`);
     }
   }
 
@@ -718,14 +1380,23 @@ function App() {
   async function exportData() {
     try {
       const uri = `${FileSystem.cacheDirectory ?? FileSystem.documentDirectory}stellarlink-backup-${new Date().toISOString().slice(0, 10)}.json`;
-      await FileSystem.writeAsStringAsync(uri, JSON.stringify(data, null, 2));
+      const json = JSON.stringify(
+        { ...data, exportedAt: new Date().toISOString() },
+        null,
+        2,
+      );
+      if (!json || json.length < 10) {
+        throw new Error('The backup came out empty, so nothing was saved.');
+      }
+      await FileSystem.writeAsStringAsync(uri, json);
       if (await Sharing.isAvailableAsync()) {
         await Sharing.shareAsync(uri, {
           mimeType: 'application/json',
           dialogTitle: 'Export Stellarlink backup',
           UTI: 'public.json',
         });
-        setNotice('Backup shared. Keep it private — it is plaintext.');
+        await recordBackup();
+        showNotice('Backup shared. Keep it private — it is plaintext.');
       } else {
         Alert.alert(
           'Sharing is not available',
@@ -733,7 +1404,53 @@ function App() {
         );
       }
     } catch (error) {
-      setNotice(`Could not export backup: ${error.message}`);
+      showNotice(`Could not export backup: ${error.message}`, 'error');
+    }
+  }
+
+  async function exportMember(member) {
+    try {
+      const lines = [member.name || 'Member'];
+      lines.push(
+        member.symbol
+          ? `${member.symbol} ${member.role || 'member'}`
+          : member.role || 'member',
+      );
+      if (member.pronouns) lines.push(member.pronouns);
+      const statusParts = [member.status, member.mood, member.energy].filter(
+        Boolean,
+      );
+      if (statusParts.length) lines.push(statusParts.join(' · '));
+      if (member.birthday) lines.push(`Birthday: ${member.birthday}`);
+      for (const field of member.fields ?? []) {
+        if (field.label && field.value) {
+          lines.push(`${field.label}: ${field.value}`);
+        }
+      }
+      if (member.notes?.trim()) lines.push('', member.notes.trim());
+      lines.push('', '— Stellarlink member card');
+      const slug =
+        (member.name || 'member')
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '') || 'member';
+      const uri = `${FileSystem.cacheDirectory ?? FileSystem.documentDirectory}${slug}-member-card.txt`;
+      await FileSystem.writeAsStringAsync(uri, lines.join('\n'));
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(uri, {
+          mimeType: 'text/plain',
+          dialogTitle: 'Share member card',
+        });
+        showNotice('Member card shared.');
+      } else {
+        showNotice('Member card saved, but sharing is not available.', 'error');
+      }
+    } catch (error) {
+      showNotice(
+        `Could not export member card: ${error instanceof Error ? error.message : 'unknown error'}`,
+        'error',
+      );
     }
   }
 
@@ -754,19 +1471,28 @@ function App() {
       if (contents.length > MAX_BACKUP_BYTES) {
         throw new Error('That backup is too large to import.');
       }
-      const imported = validateState(migrateState(JSON.parse(contents)));
+      const rawImported = JSON.parse(contents);
+      const simplyPlural = isSimplyPluralExport(rawImported)
+        ? convertSimplyPluralExport(rawImported)
+        : null;
+      const imported = simplyPlural ?? validateState(migrateState(rawImported));
       Alert.alert(
-        'Replace local data?',
-        'This will replace all current members and journal entries on this device.',
+        simplyPlural ? 'Import from Simply Plural?' : 'Replace local data?',
+        simplyPlural
+          ? `This Simply Plural export contains ${imported.members.length} members and ${imported.frontingSessions?.length ?? 0} fronting sessions. Importing replaces all current data on this device.`
+          : 'This will replace all current members and journal entries on this device.',
         [
           { text: 'Cancel', style: 'cancel' },
           {
-            text: 'Replace data',
+            text: simplyPlural ? 'Import and replace' : 'Replace data',
             style: 'destructive',
             onPress: () => {
-              pushUndoSnapshot();
-              setData(imported);
-              setNotice('Backup imported on this device.');
+              pushAndSet(imported);
+              showNotice(
+                simplyPlural
+                  ? 'Simply Plural data imported on this device.'
+                  : 'Backup imported on this device.',
+              );
             },
           },
         ],
@@ -789,10 +1515,9 @@ function App() {
           text: 'Clear data',
           style: 'destructive',
           onPress: () => {
-            pushUndoSnapshot();
-            setData(createClearedState(data));
+            pushAndSet(createClearedState(data));
             navigate('home');
-            setNotice('Local data cleared.');
+            showNotice('Local data cleared.');
           },
         },
       ],
@@ -811,10 +1536,10 @@ function App() {
         <Text style={styles.muted}>{loadError}</Text>
         <Text style={styles.muted}>Your saved data has not been replaced.</Text>
         <ActionButton style={styles.recoveryButton} onPress={retryLoad}>
-          try again
+          Try again
         </ActionButton>
         <Pressable onPress={clearUnreadableData} style={styles.textButton}>
-          <Text style={styles.dangerText}>clear unreadable local data</Text>
+          <Text style={styles.dangerText}>Clear unreadable local data</Text>
         </Pressable>
       </View>
     );
@@ -832,7 +1557,7 @@ function App() {
         muted: '#766f8e',
         purpleText: '#6943c7',
       };
-  const theme = data.settings.highContrast
+  const themeWithContrast = data.settings.highContrast
     ? data.settings.darkMode
       ? {
           ...baseTheme,
@@ -857,6 +1582,10 @@ function App() {
           dangerText: '#000',
         }
     : baseTheme;
+  const theme = {
+    ...themeWithContrast,
+    accent: data.settings.accent || palette.accent,
+  };
   const profileTheme = selectedMember
     ? {
         ...theme,
@@ -865,6 +1594,16 @@ function App() {
         surface: selectedMember.appearance.surfaceColor,
       }
     : theme;
+
+  if (locked && appLock) {
+    return (
+      <AppLockScreen
+        onUnlock={unlockWithPin}
+        systemName={data.systemProfile.name.trim() || 'Stellarlink'}
+        theme={theme}
+      />
+    );
+  }
 
   if (!started) {
     return (
@@ -877,7 +1616,7 @@ function App() {
           stellarlink
         </Text>
         <Text style={[styles.muted, { color: theme.muted }]}>
-          plural system tracker
+          Plural system tracker
         </Text>
         <View style={styles.welcomeRule} />
         <Text style={[styles.welcomeCaption, { color: theme.muted }]}>
@@ -888,11 +1627,11 @@ function App() {
           textColor="#fff"
           onPress={() => startApp()}
         >
-          get started
+          Get started
         </ActionButton>
         <Pressable onPress={() => startApp(true)} style={styles.textButton}>
           <Text style={[styles.purpleText, { color: theme.purpleText }]}>
-            take a quick tour
+            Take a quick tour
           </Text>
         </Pressable>
       </View>
@@ -900,7 +1639,7 @@ function App() {
   }
 
   const filteredMembers = filterMembers(data, {
-    query: search,
+    query: memberSearch,
     role: memberRole,
     frontingOnly,
     pinnedOnly,
@@ -910,20 +1649,27 @@ function App() {
   const duplicateGroups = findDuplicateMembers(data);
   const allTags = listTags(data);
   const deletedMembers = data.members.filter((m) => m.deletedAt);
-  const pinnedMembers = data.members.filter(
-    (m) => m.pinned && !m.deletedAt,
-  );
+  const pinnedMembers = data.members.filter((m) => m.pinned && !m.deletedAt);
   const checkIn = getCheckInStatus(data);
   const greeting = (() => {
     const hour = new Date().getHours();
-    if (hour < 12) return 'good morning,';
-    if (hour < 18) return 'good afternoon,';
-    return 'good evening,';
+    if (hour < 12) return 'Good morning,';
+    if (hour < 18) return 'Good afternoon,';
+    return 'Good evening,';
   })();
   const systemDisplayName =
     data.systemProfile.name.trim() || data.settings.systemTerm || 'system';
 
-  const searchedJournals = searchJournals(data, search);
+  const searchedJournals = searchJournals(data, journalSearch)
+    .filter(
+      (journal) =>
+        !journalMemberFilter ||
+        (journal.linkedMemberIds ?? []).includes(journalMemberFilter),
+    )
+    .filter(
+      (journal) =>
+        !journalTagFilter || (journal.tags ?? []).includes(journalTagFilter),
+    );
   const sortedJournals = sortJournals(
     searchedJournals,
     memberById,
@@ -937,8 +1683,19 @@ function App() {
         barStyle={data.settings.darkMode ? 'light-content' : 'dark-content'}
       />
       {notice ? (
-        <Pressable style={styles.notice} onPress={() => setNotice('')}>
-          <Text style={styles.noticeText}>{notice}</Text>
+        <Pressable
+          style={[styles.notice, noticeKind === 'error' && styles.noticeError]}
+          onPress={() => showNotice('')}
+          accessibilityLiveRegion={
+            noticeKind === 'error' ? 'assertive' : 'polite'
+          }
+        >
+          <Text
+            style={styles.noticeText}
+            accessibilityRole={noticeKind === 'error' ? 'alert' : undefined}
+          >
+            {notice}
+          </Text>
           <Text style={styles.noticeClose}>×</Text>
         </Pressable>
       ) : null}
@@ -946,7 +1703,7 @@ function App() {
         <Pressable style={styles.notice} onPress={undoLast}>
           <Text style={styles.noticeText}>You can undo your last change.</Text>
           <Text style={[styles.purpleText, { color: theme.purpleText }]}>
-            undo
+            Undo
           </Text>
         </Pressable>
       ) : null}
@@ -967,7 +1724,10 @@ function App() {
               {data.systemProfile.avatarUrl ? (
                 <Image
                   source={{ uri: data.systemProfile.avatarUrl }}
-                  style={styles.systemAvatar}
+                  style={[
+                    styles.systemAvatar,
+                    { borderColor: data.systemProfile.color },
+                  ]}
                   accessibilityLabel={`${systemDisplayName} avatar`}
                 />
               ) : (
@@ -978,7 +1738,7 @@ function App() {
                   {data.members.length}
                 </Text>
                 <Text style={[styles.muted, { color: theme.muted }]}>
-                  members in your system
+                  Members in your system
                 </Text>
                 {data.systemProfile.tag ? (
                   <Text style={[styles.muted, { color: theme.muted }]}>
@@ -987,11 +1747,11 @@ function App() {
                 ) : null}
                 <Text style={[styles.muted, { color: theme.muted }]}>
                   {data.frontingMemberIds.length > 0
-                    ? `fronting: ${data.frontingMemberIds
+                    ? `Fronting: ${data.frontingMemberIds
                         .map((id) => memberById.get(id)?.name ?? '')
                         .filter(Boolean)
                         .join(', ')}`
-                    : 'no one fronting'}
+                    : 'No one fronting'}
                 </Text>
               </View>
               <View
@@ -999,53 +1759,59 @@ function App() {
               >
                 <View style={styles.frontActivityHeader}>
                   <Text style={[styles.muted, { color: theme.muted }]}>
-                    recent front entries
+                    Recent front entries
                   </Text>
                   {frontOverview.entries.length > 0 && (
-                    <Pressable onPress={() => navigate('fronts')}>
+                    <Pressable
+                      style={styles.bareAction}
+                      onPress={() => navigate('fronts')}
+                    >
                       <Text
                         style={[styles.purpleText, { color: theme.purpleText }]}
                       >
-                        view timeline →
+                        View timeline →
                       </Text>
                     </Pressable>
                   )}
                 </View>
                 {frontOverview.entries.length > 0 ? (
                   <View style={styles.stack}>
-                    {frontOverview.entries.slice(0, 4).map((entry) => (
-                      <Pressable
-                        key={entry.id}
-                        style={styles.frontActivityRow}
-                        onPress={() => {
-                          if (!entry.member) return;
-                          setSelectedMemberId(entry.member.id);
-                          setScreen('member');
-                        }}
-                      >
-                        <Avatar member={entry.member} customSize={32} />
-                        <View style={styles.frontActivityCopy}>
-                          <Text
-                            style={[
-                              styles.frontActivityName,
-                              { color: theme.text },
-                            ]}
-                            numberOfLines={1}
-                          >
-                            {entry.member?.name ?? '(unknown member)'}
-                            {entry.ongoing ? ' is fronting' : ' fronted'}
-                          </Text>
-                          <Text
-                            style={[styles.muted, { color: theme.muted }]}
-                            numberOfLines={1}
-                          >
-                            {entry.startedAt
-                              ? `${formatDate(entry.startedAt)} · ${formatTime(entry.startedAt)}`
-                              : 'start time unknown'}
-                          </Text>
-                        </View>
-                      </Pressable>
-                    ))}
+                    {frontOverview.entries
+                      .filter((entry) => entry.member)
+                      .slice(0, 4)
+                      .map((entry) => (
+                        <Pressable
+                          key={entry.id}
+                          style={styles.frontActivityRow}
+                          onPress={() => {
+                            if (!entry.member) return;
+                            setSelectedMemberId(entry.member.id);
+                            setScreen('member');
+                          }}
+                        >
+                          <Avatar member={entry.member} customSize={32} />
+                          <View style={styles.frontActivityCopy}>
+                            <Text
+                              style={[
+                                styles.frontActivityName,
+                                { color: theme.text },
+                              ]}
+                              numberOfLines={1}
+                            >
+                              {entry.member?.name ?? '(unknown member)'}
+                              {entry.ongoing ? ' is fronting' : ' fronted'}
+                            </Text>
+                            <Text
+                              style={[styles.muted, { color: theme.muted }]}
+                              numberOfLines={1}
+                            >
+                              {entry.startedAt
+                                ? `${formatDate(entry.startedAt)} · ${formatTime(entry.startedAt)}`
+                                : 'start time unknown'}
+                            </Text>
+                          </View>
+                        </Pressable>
+                      ))}
                   </View>
                 ) : (
                   <Text style={[styles.muted, { color: theme.muted }]}>
@@ -1067,28 +1833,32 @@ function App() {
                       : 'No activity recorded yet.'}
                   </Text>
                 </View>
-                <Pressable onPress={() => setModal('journal')}>
+                <Pressable
+                  style={styles.bareAction}
+                  onPress={() => openJournalModal()}
+                >
                   <Text
                     style={[styles.purpleText, { color: theme.purpleText }]}
                   >
-                    write entry
+                    Write entry
                   </Text>
                 </Pressable>
                 <Pressable
+                  style={styles.bareAction}
                   onPress={() => {
-                    setData((current) => dismissCheckIn(current));
-                    setNotice('Check-in snoozed for now.');
+                    pushAndSet((current) => dismissCheckIn(current));
+                    showNotice('Check-in snoozed for now.');
                   }}
                 >
                   <Text style={[styles.purpleText, { color: theme.muted }]}>
-                    later
+                    Later
                   </Text>
                 </Pressable>
               </View>
             ) : null}
             {pinnedMembers.length > 0 ? (
               <>
-                <SectionTitle theme={theme}>pinned</SectionTitle>
+                <SectionTitle theme={theme}>Pinned</SectionTitle>
                 <View style={styles.chipRow}>
                   {pinnedMembers.map((member) => (
                     <Pressable
@@ -1100,20 +1870,18 @@ function App() {
                       }}
                     >
                       <Text style={[styles.formText, { color: theme.text }]}>
-                        ★ {member.symbol} {member.name}
+                        📌 {member.symbol} {member.name}
                       </Text>
                     </Pressable>
                   ))}
                 </View>
               </>
             ) : null}
-            <SectionTitle theme={theme}>quick actions</SectionTitle>
+            <SectionTitle theme={theme}>Quick actions</SectionTitle>
             <View style={styles.quickActions}>
               <View style={styles.fronterPickerWrap}>
                 <Text style={[styles.muted, { color: theme.muted }]}>
-                  {data.settings.frontingMode === 'single'
-                    ? 'who is fronting · tap to switch'
-                    : 'who is fronting · tap to toggle'}
+                  Who is fronting · tap a name to add or remove them
                 </Text>
                 <ScrollView
                   horizontal
@@ -1179,10 +1947,10 @@ function App() {
                   { backgroundColor: theme.surface, borderColor: theme.border },
                 ]}
                 textColor={theme.text}
-                onPress={() => setModal('journal')}
+                onPress={() => openJournalModal()}
               >
                 <Text style={styles.actionIcon}>＋</Text>
-                write journal entry
+                Write journal entry
               </ActionButton>
               <ActionButton
                 style={[
@@ -1193,7 +1961,7 @@ function App() {
                 onPress={() => navigate('journal')}
               >
                 <Text style={styles.actionIcon}>▤</Text>
-                open journal
+                Open journal
               </ActionButton>
               <ActionButton
                 style={[
@@ -1204,38 +1972,42 @@ function App() {
                 onPress={() => navigate('members')}
               >
                 <Text style={styles.actionIcon}>✣</Text>
-                view members
+                View members
               </ActionButton>
             </View>
             <SectionTitle
               theme={theme}
               action={
-                <Pressable onPress={() => navigate('journal')}>
+                <Pressable
+                  style={styles.bareAction}
+                  onPress={() => navigate('journal')}
+                >
                   <Text
                     style={[styles.purpleText, { color: theme.purpleText }]}
                   >
-                    view all →
+                    View all →
                   </Text>
                 </Pressable>
               }
             >
-              recent journal entries
+              Recent journal entries
             </SectionTitle>
             <View style={styles.stack}>
-              {recentJournals.slice(0, 4).map((journal) => (
+              {recentJournals.slice(0, 4).map((entry) => (
                 <LogCard
-                  key={journal.id}
+                  key={entry.journal.id}
                   theme={theme}
-                  log={journal}
-                  member={memberById.get(journal.memberId)}
-                  onPress={() => openJournal(journal.id)}
+                  log={entry.journal}
+                  member={entry.member}
+                  authors={journalAuthors(entry.journal)}
+                  onPress={() => openJournal(entry.journal.id)}
                 />
               ))}
               {data.members.length === 0 && (
                 <EmptyState
                   title="Your system space is ready"
                   message="Add your first member to get started."
-                  action="add a member"
+                  action="Add a member"
                   onPress={() => setModal('member')}
                   theme={theme}
                 />
@@ -1247,13 +2019,17 @@ function App() {
         {screen === 'members' && (
           <>
             <Header
-              title="members"
+              title={`${data.settings.memberTerm || 'member'}s`}
               theme={theme}
               action={
                 <View style={styles.headerActionRow}>
                   <Pressable
+                    style={styles.bareAction}
                     accessibilityRole="switch"
                     accessibilityState={{ checked: memberSelectMode }}
+                    accessibilityLabel={
+                      memberSelectMode ? 'Done selecting' : 'Select members'
+                    }
                     onPress={() => {
                       setMemberSelectMode((on) => !on);
                       setSelectedMemberIds(new Set());
@@ -1262,7 +2038,7 @@ function App() {
                     <Text
                       style={[styles.purpleText, { color: theme.purpleText }]}
                     >
-                      {memberSelectMode ? 'done' : 'select'}
+                      {memberSelectMode ? 'Done' : 'Select'}
                     </Text>
                   </Pressable>
                   <ActionButton
@@ -1276,9 +2052,9 @@ function App() {
               }
             />
             <TextInput
-              value={search}
-              onChangeText={setSearch}
-              placeholder="⌕  search members..."
+              value={memberSearch}
+              onChangeText={setMemberSearch}
+              placeholder="⌕  Search members…"
               placeholderTextColor={theme.muted}
               style={[
                 styles.search,
@@ -1301,7 +2077,7 @@ function App() {
                 }}
               >
                 <Text style={[styles.formText, { color: theme.text }]}>
-                  sort: {memberSort}
+                  Sort: {memberSort}
                 </Text>
               </Pressable>
               <Pressable
@@ -1311,7 +2087,7 @@ function App() {
                 onPress={() => setFrontingOnly((on) => !on)}
               >
                 <Text style={[styles.formText, { color: theme.text }]}>
-                  fronting only
+                  Fronting only
                 </Text>
               </Pressable>
               <Pressable
@@ -1321,7 +2097,7 @@ function App() {
                 onPress={() => setPinnedOnly((on) => !on)}
               >
                 <Text style={[styles.formText, { color: theme.text }]}>
-                  ★ pinned
+                  📌 pinned
                 </Text>
               </Pressable>
             </View>
@@ -1336,7 +2112,7 @@ function App() {
                     onPress={() => setMemberRole('all')}
                   >
                     <Text style={[styles.formText, { color: theme.text }]}>
-                      all roles
+                      All roles
                     </Text>
                   </Pressable>
                   {memberRoles.map((role) => (
@@ -1362,11 +2138,16 @@ function App() {
                   Possible duplicates:{' '}
                   {group.members.map((m) => m.name).join(', ')}
                 </Text>
-                <Pressable onPress={() => mergeDuplicateGroup(group)}>
+                <Pressable
+                  style={styles.bareAction}
+                  accessibilityRole="button"
+                  accessibilityLabel="Merge duplicate members"
+                  onPress={() => mergeDuplicateGroup(group)}
+                >
                   <Text
                     style={[styles.purpleText, { color: theme.purpleText }]}
                   >
-                    merge
+                    Merge
                   </Text>
                 </Pressable>
               </View>
@@ -1376,31 +2157,49 @@ function App() {
                 <Text style={[styles.formText, { color: theme.text }]}>
                   {selectedMemberIds.size} selected
                 </Text>
-                <Pressable onPress={() => runBulkMembers('archive')}>
+                <Pressable
+                  style={styles.bareAction}
+                  accessibilityRole="button"
+                  accessibilityLabel="Archive selected members"
+                  onPress={() => runBulkMembers('archive')}
+                >
                   <Text
                     style={[styles.purpleText, { color: theme.purpleText }]}
                   >
-                    archive
-                  </Text>
-                </Pressable>
-                <Pressable onPress={() => runBulkMembers('delete')}>
-                  <Text style={{ color: '#df8d9f', fontSize: 11 }}>delete</Text>
-                </Pressable>
-                <Pressable onPress={() => runBulkMembers('pinned')}>
-                  <Text
-                    style={[styles.purpleText, { color: theme.purpleText }]}
-                  >
-                    pinned
+                    Archive
                   </Text>
                 </Pressable>
                 <Pressable
+                  style={styles.bareAction}
+                  accessibilityRole="button"
+                  accessibilityLabel="Delete selected members"
+                  onPress={() => runBulkMembers('delete')}
+                >
+                  <Text style={{ color: '#df8d9f', fontSize: 11 }}>Delete</Text>
+                </Pressable>
+                <Pressable
+                  style={styles.bareAction}
+                  accessibilityRole="button"
+                  accessibilityLabel="Pin selected members"
+                  onPress={() => runBulkMembers('pinned')}
+                >
+                  <Text
+                    style={[styles.purpleText, { color: theme.purpleText }]}
+                  >
+                    Pin
+                  </Text>
+                </Pressable>
+                <Pressable
+                  style={styles.bareAction}
+                  accessibilityRole="button"
+                  accessibilityLabel="Cancel selection"
                   onPress={() => {
                     setMemberSelectMode(false);
                     setSelectedMemberIds(new Set());
                   }}
                 >
                   <Text style={[styles.purpleText, { color: theme.muted }]}>
-                    cancel
+                    Cancel
                   </Text>
                 </Pressable>
               </View>
@@ -1418,6 +2217,17 @@ function App() {
                         borderColor: theme.border,
                       },
                     ]}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      memberSelectMode
+                        ? `${selectedMemberIds.has(member.id) ? 'Deselect' : 'Select'} ${member.name}`
+                        : `View ${member.name} profile`
+                    }
+                    accessibilityState={
+                      memberSelectMode
+                        ? { selected: selectedMemberIds.has(member.id) }
+                        : undefined
+                    }
                     onPress={() => {
                       if (memberSelectMode) {
                         toggleMemberSelection(member.id);
@@ -1445,8 +2255,21 @@ function App() {
                       <Text style={[styles.memberRole, { color: theme.muted }]}>
                         {member.role}
                       </Text>
+                      {(member.status || member.mood || member.energy) && (
+                        <Text
+                          style={[
+                            styles.memberRole,
+                            { color: theme.purpleText },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {[member.mood, member.energy, member.status]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </Text>
+                      )}
                       <Text style={[styles.lastActive, { color: theme.muted }]}>
-                        last active:{' '}
+                        Last active:{' '}
                         {stats.lastInteractionAt
                           ? `${formatDate(stats.lastInteractionAt)} · ${formatTime(stats.lastInteractionAt)}`
                           : 'not yet'}{' '}
@@ -1456,7 +2279,28 @@ function App() {
                     {data.frontingMemberIds.includes(member.id) ? (
                       <Text style={styles.frontingBadge}>fronting</Text>
                     ) : null}
+                    {!memberSelectMode && (
+                      <Pressable
+                        style={styles.recolorButton}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Change color for ${member.name}`}
+                        onPress={() => setRecolorMemberId(member.id)}
+                      >
+                        <View
+                          style={[
+                            styles.recolorDot,
+                            { backgroundColor: member.color },
+                          ]}
+                        />
+                      </Pressable>
+                    )}
                     <Pressable
+                      style={{
+                        minWidth: 44,
+                        minHeight: 44,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
                       accessibilityRole="switch"
                       accessibilityState={{ checked: member.pinned === true }}
                       accessibilityLabel={
@@ -1465,8 +2309,8 @@ function App() {
                           : `Add ${member.name} to pinned`
                       }
                       onPress={() => {
-                        setData(togglePinned(data, member.id));
-                        setNotice(
+                        pushAndSet(togglePinned(data, member.id));
+                        showNotice(
                           member.pinned
                             ? `${member.name} removed from pinned.`
                             : `${member.name} added to pinned.`,
@@ -1474,7 +2318,7 @@ function App() {
                       }}
                     >
                       <Text style={styles.pinnedStar}>
-                        {member.pinned ? '★' : '☆'}
+                        {member.pinned ? '📌' : '📍'}
                       </Text>
                     </Pressable>
                     <Text style={[styles.chevron, { color: theme.purpleText }]}>
@@ -1486,7 +2330,7 @@ function App() {
               {filteredMembers.length === 0 && (
                 <EmptyState
                   title={
-                    search ||
+                    memberSearch ||
                     frontingOnly ||
                     pinnedOnly ||
                     memberRole !== 'all'
@@ -1494,7 +2338,7 @@ function App() {
                       : 'No members yet'
                   }
                   message={
-                    search ||
+                    memberSearch ||
                     frontingOnly ||
                     pinnedOnly ||
                     memberRole !== 'all'
@@ -1502,12 +2346,12 @@ function App() {
                       : 'Add a member to begin.'
                   }
                   action={
-                    search ||
+                    memberSearch ||
                     frontingOnly ||
                     pinnedOnly ||
                     memberRole !== 'all'
                       ? null
-                      : 'add member'
+                      : 'Add member'
                   }
                   onPress={() => setModal('member')}
                   theme={theme}
@@ -1520,14 +2364,16 @@ function App() {
         {screen === 'member' && selectedMember && (
           <>
             <Header
-              title="member"
+              title="Member"
               theme={theme}
               action={
                 <ActionButton
                   style={styles.addButton}
                   textColor={theme.purpleText}
                   accessibilityLabel="Back"
-                  onPress={() => navigate('members')}
+                  onPress={() => {
+                    if (!goBack()) navigate('members');
+                  }}
                 >
                   ‹
                 </ActionButton>
@@ -1620,6 +2466,51 @@ function App() {
                       🎂 {selectedMember.birthday}
                     </Text>
                   ) : null}
+                  {(selectedMember.status ||
+                    selectedMember.mood ||
+                    selectedMember.energy) && (
+                    <View style={styles.profileMoodRow}>
+                      {selectedMember.status ? (
+                        <Text
+                          style={[
+                            styles.memberRole,
+                            {
+                              color: selectedMember.appearance.roleColor,
+                              fontSize: selectedMember.appearance.roleSize,
+                            },
+                          ]}
+                        >
+                          {selectedMember.status}
+                        </Text>
+                      ) : null}
+                      {selectedMember.mood ? (
+                        <Text
+                          style={[
+                            styles.moodBadge,
+                            {
+                              color: selectedMember.appearance.textColor,
+                              borderColor: selectedMember.color,
+                            },
+                          ]}
+                        >
+                          {selectedMember.mood}
+                        </Text>
+                      ) : null}
+                      {selectedMember.energy ? (
+                        <Text
+                          style={[
+                            styles.moodBadge,
+                            {
+                              color: selectedMember.appearance.textColor,
+                              borderColor: selectedMember.color,
+                            },
+                          ]}
+                        >
+                          Energy: {selectedMember.energy}
+                        </Text>
+                      ) : null}
+                    </View>
+                  )}
                 </View>
               </View>
               <View
@@ -1635,7 +2526,7 @@ function App() {
                       { color: selectedMember.appearance.mutedColor },
                     ]}
                   >
-                    status
+                    Status
                   </Text>
                   <Text
                     style={[
@@ -1667,7 +2558,7 @@ function App() {
                       { color: selectedMember.appearance.mutedColor },
                     ]}
                   >
-                    last active
+                    Last active
                   </Text>
                   <Text
                     style={[
@@ -1683,7 +2574,7 @@ function App() {
               </View>
               {selectedStats ? (
                 <View>
-                  <SectionTitle theme={profileTheme}>activity</SectionTitle>
+                  <SectionTitle theme={profileTheme}>Activity</SectionTitle>
                   <View
                     style={[
                       styles.statsCard,
@@ -1707,7 +2598,7 @@ function App() {
                         { color: selectedMember.appearance.mutedColor },
                       ]}
                     >
-                      first interaction:{' '}
+                      First interaction:{' '}
                       {selectedStats.firstInteractionAt
                         ? `${formatDate(selectedStats.firstInteractionAt)} · ${formatTime(selectedStats.firstInteractionAt)}`
                         : '—'}
@@ -1718,7 +2609,7 @@ function App() {
                         { color: selectedMember.appearance.mutedColor },
                       ]}
                     >
-                      last updated:{' '}
+                      Last updated:{' '}
                       {selectedStats.lastUpdatedAt
                         ? `${formatDate(selectedStats.lastUpdatedAt)} · ${formatTime(selectedStats.lastUpdatedAt)} by ${selectedStats.lastUpdatedBy || 'you'}`
                         : '—'}
@@ -1729,7 +2620,7 @@ function App() {
               {selectedMember.fields.length > 0 && (
                 <>
                   <SectionTitle theme={profileTheme}>
-                    profile fields
+                    Profile fields
                   </SectionTitle>
                   <View style={styles.profileFields}>
                     {selectedMember.fields.map((field) => (
@@ -1773,50 +2664,125 @@ function App() {
               {memberFrontTimeline.length > 0 && (
                 <View>
                   <SectionTitle theme={profileTheme}>
-                    front timeline
+                    Front timeline
                   </SectionTitle>
                   <View style={styles.stack}>
-                    {memberFrontTimeline.map((entry) => (
-                      <View
-                        key={entry.id}
-                        style={[
-                          styles.timelineEntry,
-                          {
-                            backgroundColor:
-                              selectedMember.appearance.surfaceColor,
-                          },
-                        ]}
-                      >
-                        <Text style={[styles.muted, { color: theme.muted }]}>
-                          {entry.startedAt
-                            ? `${formatDate(entry.startedAt)} · ${formatTime(entry.startedAt)}`
-                            : 'start time unknown'}
-                          {entry.endedAt
-                            ? ` → ${formatDate(entry.endedAt)} · ${formatTime(entry.endedAt)}`
-                            : ''}
-                        </Text>
+                    {memberTimelineGrouped.map((group) => (
+                      <View key={group.key || 'unknown-date'}>
                         <Text
                           style={[
-                            styles.timelineDuration,
-                            { color: theme.text },
+                            styles.muted,
+                            styles.dayHeader,
+                            { color: theme.muted },
                           ]}
                         >
-                          {entry.ongoing
-                            ? `ongoing · ${formatDuration(entry.durationMs)}`
-                            : formatDuration(entry.durationMs)}
+                          {dayGroupLabel(group.key)}
                         </Text>
-                        <Text
-                          style={[styles.logNote, { color: theme.muted }]}
-                          numberOfLines={1}
-                        >
-                          {entry.notes || 'fronting'}
-                        </Text>
+                        {group.entries.map((entry) => (
+                          <View
+                            key={entry.id}
+                            style={[
+                              styles.timelineEntry,
+                              {
+                                backgroundColor:
+                                  selectedMember.appearance.surfaceColor,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[styles.muted, { color: theme.muted }]}
+                            >
+                              {entry.startedAt
+                                ? `${formatDate(entry.startedAt)} · ${formatTime(entry.startedAt)}`
+                                : 'start time unknown'}
+                              {entry.endedAt
+                                ? ` → ${formatDate(entry.endedAt)} · ${formatTime(entry.endedAt)}`
+                                : ''}
+                            </Text>
+                            <Text
+                              style={[
+                                styles.timelineDuration,
+                                { color: theme.text },
+                              ]}
+                            >
+                              {entry.ongoing
+                                ? `ongoing · ${formatDuration(entry.durationMs)}`
+                                : formatDuration(entry.durationMs)}
+                            </Text>
+                            <Text
+                              style={[styles.logNote, { color: theme.muted }]}
+                              numberOfLines={1}
+                            >
+                              {entry.notes || 'fronting'}
+                            </Text>
+                          </View>
+                        ))}
                       </View>
                     ))}
                   </View>
                 </View>
               )}
-              <SectionTitle theme={profileTheme}>notes</SectionTitle>
+              {(() => {
+                const related = getRelatedMembers(data, selectedMember.id);
+                if (related.length === 0) return null;
+                return (
+                  <>
+                    <SectionTitle theme={profileTheme}>
+                      Frequently together
+                    </SectionTitle>
+                    <MobileSystemMap
+                      member={selectedMember}
+                      related={related}
+                      theme={theme}
+                      onOpen={(memberId) => {
+                        setSelectedMemberId(memberId);
+                        setScreen('member');
+                      }}
+                    />
+                    <View style={styles.chipRow}>
+                      {related.map((entry) => {
+                        const parts = [];
+                        if (entry.journalCount > 0) {
+                          parts.push(
+                            `${entry.journalCount} ${
+                              entry.journalCount === 1 ? 'entry' : 'entries'
+                            } together`,
+                          );
+                        }
+                        if (entry.frontingCount > 0) {
+                          parts.push(
+                            `${entry.frontingCount} co-front${
+                              entry.frontingCount === 1 ? '' : 's'
+                            }`,
+                          );
+                        }
+                        return (
+                          <Pressable
+                            key={entry.memberId}
+                            style={styles.chip}
+                            accessibilityRole="button"
+                            accessibilityLabel={`View ${entry.member.name} profile`}
+                            onPress={() => {
+                              setSelectedMemberId(entry.memberId);
+                              setScreen('member');
+                            }}
+                          >
+                            <Text
+                              style={[styles.formText, { color: theme.text }]}
+                            >
+                              {entry.member.symbol} {entry.member.name}
+                              {parts.length > 0
+                                ? ` · ${parts.join(' · ')}`
+                                : ''}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </>
+                );
+              })()}
+              <SectionTitle theme={profileTheme}>Notes</SectionTitle>
               <TextInput
                 multiline
                 defaultValue={selectedMember.notes ?? ''}
@@ -1841,7 +2807,7 @@ function App() {
                   },
                 ]}
               />
-              <SectionTitle theme={profileTheme}>quick actions</SectionTitle>
+              <SectionTitle theme={profileTheme}>Quick actions</SectionTitle>
               <View style={styles.profileActions}>
                 <ActionButton
                   style={[
@@ -1854,7 +2820,20 @@ function App() {
                   textColor={selectedMember.appearance.textColor}
                   onPress={() => setModal('profile')}
                 >
-                  ✦ customize
+                  ✦ Customize
+                </ActionButton>
+                <ActionButton
+                  style={[
+                    styles.pillAction,
+                    {
+                      backgroundColor: selectedMember.appearance.surfaceColor,
+                      borderColor: selectedMember.color,
+                    },
+                  ]}
+                  textColor={selectedMember.appearance.textColor}
+                  onPress={() => openJournalModal(selectedMember.id)}
+                >
+                  ✎ Write entry
                 </ActionButton>
                 <ActionButton
                   style={[
@@ -1880,21 +2859,8 @@ function App() {
                   }}
                 >
                   {data.frontingMemberIds.includes(selectedMember.id)
-                    ? '▱ remove from front'
-                    : '▸ set front'}
-                </ActionButton>
-                <ActionButton
-                  style={[
-                    styles.pillAction,
-                    {
-                      backgroundColor: selectedMember.appearance.surfaceColor,
-                      borderColor: selectedMember.color,
-                    },
-                  ]}
-                  textColor={selectedMember.appearance.textColor}
-                  onPress={() => navigate('fronts')}
-                >
-                  ◐ view timeline
+                    ? '▱ Remove from front'
+                    : '▸ Set front'}
                 </ActionButton>
                 <ActionButton
                   style={[
@@ -1906,11 +2872,27 @@ function App() {
                   ]}
                   textColor={selectedMember.appearance.textColor}
                   onPress={() => {
-                    setSearch(selectedMember.name);
-                    setScreen('journal');
+                    navigate('fronts');
+                    setFrontsMemberFilter(selectedMember.id);
                   }}
                 >
-                  ▥ view journal
+                  ◐ View timeline
+                </ActionButton>
+                <ActionButton
+                  style={[
+                    styles.pillAction,
+                    {
+                      backgroundColor: selectedMember.appearance.surfaceColor,
+                      borderColor: selectedMember.color,
+                    },
+                  ]}
+                  textColor={selectedMember.appearance.textColor}
+                  onPress={() => {
+                    navigate('journal');
+                    setJournalMemberFilter(selectedMember.id);
+                  }}
+                >
+                  ▥ View journal
                 </ActionButton>
                 {data.frontingMemberIds.length > 1 ? (
                   <ActionButton
@@ -1933,7 +2915,7 @@ function App() {
                             style: 'destructive',
                             onPress: () =>
                               applyFrontingChange(
-                                applyEndFronting(data),
+                                reconcileFronting(data, []),
                                 'Fronting ended.',
                               ),
                           },
@@ -1941,7 +2923,7 @@ function App() {
                       );
                     }}
                   >
-                    end all fronting
+                    End all fronting
                   </ActionButton>
                 ) : null}
                 <ActionButton
@@ -1954,15 +2936,15 @@ function App() {
                   ]}
                   textColor={selectedMember.appearance.textColor}
                   onPress={() => {
-                    setData(togglePinned(data, selectedMember.id));
-                    setNotice(
+                    pushAndSet(togglePinned(data, selectedMember.id));
+                    showNotice(
                       selectedMember.pinned
                         ? `${selectedMember.name} removed from pinned.`
                         : `${selectedMember.name} added to pinned.`,
                     );
                   }}
                 >
-                  {selectedMember.pinned ? '★ pinned' : '☆ pin'}
+                  {selectedMember.pinned ? '📌 Pinned' : '📍 Pin'}
                 </ActionButton>
                 <ActionButton
                   style={[
@@ -1972,24 +2954,50 @@ function App() {
                       borderColor: selectedMember.color,
                     },
                   ]}
-                  textColor="#df8d9f"
-                  onPress={() => archiveSelectedMember(selectedMember)}
+                  textColor={selectedMember.appearance.textColor}
+                  accessibilityLabel="Export member card"
+                  onPress={() => exportMember(selectedMember)}
                 >
-                  archive member
+                  Export card
                 </ActionButton>
-                <ActionButton
+              </View>
+              <View style={styles.dangerZone}>
+                <Text
                   style={[
-                    styles.pillAction,
-                    {
-                      backgroundColor: selectedMember.appearance.surfaceColor,
-                      borderColor: selectedMember.color,
-                    },
+                    styles.muted,
+                    { color: '#df8d9f', fontWeight: '600' },
                   ]}
-                  textColor="#df8d9f"
-                  onPress={() => softDeleteSelectedMember(selectedMember)}
                 >
-                  delete member
-                </ActionButton>
+                  Danger zone
+                </Text>
+                <View style={styles.profileActions}>
+                  <ActionButton
+                    style={[
+                      styles.pillAction,
+                      {
+                        backgroundColor: selectedMember.appearance.surfaceColor,
+                        borderColor: selectedMember.color,
+                      },
+                    ]}
+                    textColor={selectedMember.appearance.textColor}
+                    onPress={() => archiveSelectedMember(selectedMember)}
+                  >
+                    Archive member
+                  </ActionButton>
+                  <ActionButton
+                    style={[
+                      styles.pillAction,
+                      {
+                        backgroundColor: selectedMember.appearance.surfaceColor,
+                        borderColor: selectedMember.color,
+                      },
+                    ]}
+                    textColor="#df8d9f"
+                    onPress={() => softDeleteSelectedMember(selectedMember)}
+                  >
+                    Delete member
+                  </ActionButton>
+                </View>
               </View>
             </View>
           </>
@@ -1997,15 +3005,15 @@ function App() {
 
         {screen === 'journal' && (
           <>
-            <Header title="journal" theme={theme} />
+            <Header title="Journal" theme={theme} />
             <View style={styles.headerActions}>
               <TextInput
-                value={search}
+                value={journalSearch}
                 onChangeText={(value) => {
-                  setSearch(value);
+                  setJournalSearch(value);
                   setJournalVisibleCount(10);
                 }}
-                placeholder="⌕  search journal..."
+                placeholder="⌕  Search journal…"
                 placeholderTextColor={theme.muted}
                 style={[
                   styles.search,
@@ -2018,15 +3026,19 @@ function App() {
                 accessibilityLabel="Search journal"
               />
               <Pressable
+                style={styles.bareAction}
                 accessibilityRole="switch"
                 accessibilityState={{ checked: journalSelectMode }}
+                accessibilityLabel={
+                  journalSelectMode ? 'Done selecting' : 'Select entries'
+                }
                 onPress={() => {
                   setJournalSelectMode((on) => !on);
                   setSelectedJournalIds(new Set());
                 }}
               >
                 <Text style={[styles.purpleText, { color: theme.purpleText }]}>
-                  {journalSelectMode ? 'done' : 'select'}
+                  {journalSelectMode ? 'Done' : 'Select'}
                 </Text>
               </Pressable>
               <ActionButton
@@ -2034,7 +3046,7 @@ function App() {
                 textColor={theme.purpleText}
                 onPress={() => {
                   setEditingJournalId(null);
-                  setModal('journal');
+                  openJournalModal();
                 }}
               >
                 ＋
@@ -2042,10 +3054,10 @@ function App() {
             </View>
             <View style={styles.chipRow}>
               {[
-                ['newest', 'newest'],
-                ['oldest', 'oldest'],
-                ['member', 'member'],
-                ['tag', 'tag'],
+                ['newest', 'Newest'],
+                ['oldest', 'Oldest'],
+                ['member', 'Member'],
+                ['tag', 'Tag'],
               ].map(([value, label]) => (
                 <Pressable
                   key={value}
@@ -2067,6 +3079,20 @@ function App() {
                 {sortedJournals.length} entries
               </Text>
             </View>
+            {journalTagFilter ? (
+              <View style={styles.chipRow}>
+                <Pressable
+                  style={styles.chip}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Clear tag filter ${journalTagFilter}`}
+                  onPress={() => setJournalTagFilter(null)}
+                >
+                  <Text style={[styles.formText, { color: theme.text }]}>
+                    #{journalTagFilter} ×
+                  </Text>
+                </Pressable>
+              </View>
+            ) : null}
             {journalSelectMode ? (
               <View style={styles.bulkBar}>
                 <Text style={[styles.formText, { color: theme.text }]}>
@@ -2080,24 +3106,37 @@ function App() {
                   style={[styles.bulkTagInput, { color: theme.text }]}
                   accessibilityLabel="Tag to add to selected journal entries"
                 />
-                <Pressable onPress={() => runBulkJournals('tag')}>
+                <Pressable
+                  style={styles.bareAction}
+                  accessibilityRole="button"
+                  accessibilityLabel="Add tag to selected entries"
+                  onPress={() => runBulkJournals('tag')}
+                >
                   <Text
                     style={[styles.purpleText, { color: theme.purpleText }]}
                   >
-                    add tag
+                    Add tag
                   </Text>
                 </Pressable>
-                <Pressable onPress={() => runBulkJournals('delete')}>
-                  <Text style={{ color: '#df8d9f', fontSize: 11 }}>delete</Text>
+                <Pressable
+                  style={styles.bareAction}
+                  accessibilityRole="button"
+                  accessibilityLabel="Delete selected entries"
+                  onPress={() => runBulkJournals('delete')}
+                >
+                  <Text style={{ color: '#df8d9f', fontSize: 11 }}>Delete</Text>
                 </Pressable>
                 <Pressable
+                  style={styles.bareAction}
+                  accessibilityRole="button"
+                  accessibilityLabel="Cancel selection"
                   onPress={() => {
                     setJournalSelectMode(false);
                     setSelectedJournalIds(new Set());
                   }}
                 >
                   <Text style={[styles.purpleText, { color: theme.muted }]}>
-                    cancel
+                    Cancel
                   </Text>
                 </Pressable>
               </View>
@@ -2105,7 +3144,7 @@ function App() {
             {allTags.length > 0 ? (
               <View style={styles.tagManager}>
                 <Text style={[styles.formText, { color: theme.text }]}>
-                  manage tags
+                  Manage tags
                 </Text>
                 <View style={styles.chipRow}>
                   {allTags.map(({ tag, count }) => (
@@ -2146,12 +3185,12 @@ function App() {
                 <View style={styles.chipRow}>
                   <Pressable style={styles.chip} onPress={applyTagRename}>
                     <Text style={[styles.formText, { color: theme.text }]}>
-                      rename / merge
+                      Rename / merge
                     </Text>
                   </Pressable>
                   <Pressable style={styles.chip} onPress={applyTagDelete}>
                     <Text style={{ color: '#df8d9f', fontSize: 11 }}>
-                      delete tag
+                      Delete tag
                     </Text>
                   </Pressable>
                 </View>
@@ -2160,6 +3199,22 @@ function App() {
             <View style={styles.stack}>
               {visibleJournals.map((journal) => (
                 <View key={journal.id} style={styles.journalRow}>
+                  {journalMemberFilter ? (
+                    <View style={styles.chipRow}>
+                      <Pressable
+                        style={styles.chip}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Clear filter for ${memberById.get(journalMemberFilter)?.name ?? 'member'}`}
+                        onPress={() => setJournalMemberFilter(null)}
+                      >
+                        <Text style={[styles.formText, { color: theme.text }]}>
+                          {memberById.get(journalMemberFilter)?.name ??
+                            'Member'}{' '}
+                          ×
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
                   {journalSelectMode ? (
                     <Pressable
                       accessibilityRole="switch"
@@ -2182,8 +3237,10 @@ function App() {
                     <LogCard
                       detailed
                       log={journal}
-                      member={memberById.get(journal.memberId)}
+                      member={journalAuthors(journal)[0]}
+                      authors={journalAuthors(journal)}
                       theme={theme}
+                      onTagPress={filterJournalsByTag}
                       onPress={() =>
                         journalSelectMode
                           ? toggleJournalSelection(journal.id)
@@ -2201,7 +3258,7 @@ function App() {
                   <Text
                     style={[styles.purpleText, { color: theme.purpleText }]}
                   >
-                    load more ({sortedJournals.length - visibleJournals.length}{' '}
+                    Load more ({sortedJournals.length - visibleJournals.length}{' '}
                     remaining)
                   </Text>
                 </Pressable>
@@ -2210,8 +3267,8 @@ function App() {
                 <EmptyState
                   title="Nothing here yet"
                   message="Journal entries you write will appear here."
-                  action="write a journal entry"
-                  onPress={() => setModal('journal')}
+                  action="Write a journal entry"
+                  onPress={() => openJournalModal()}
                   theme={theme}
                 />
               )}
@@ -2228,12 +3285,14 @@ function App() {
                 style={styles.addButton}
                 textColor={theme.purpleText}
                 accessibilityLabel="Back"
-                onPress={() => navigate('journal')}
+                onPress={() => {
+                  if (!goBack()) navigate('journal');
+                }}
               >
                 ‹
               </ActionButton>
               <Text style={[styles.headerTitle, { color: theme.text }]}>
-                journal entry
+                Journal entry
               </Text>
             </View>
             <ScrollView
@@ -2254,22 +3313,23 @@ function App() {
                     : ''}
                 </Text>
                 <Text style={[styles.memberName, { color: theme.text }]}>
-                  {memberById.get(selectedJournal.memberId)?.name ??
-                    '(unknown member)'}
+                  {selectedJournal.title ||
+                    (selectedJournal.linkedMemberIds ?? [])
+                      .map(
+                        (id) => memberById.get(id)?.name ?? '(unknown member)',
+                      )
+                      .join(', ')}
                 </Text>
-                {selectedJournal.tags.length > 0 && (
-                  <Text style={[styles.logTags, { color: theme.purpleText }]}>
-                    {selectedJournal.tags.map((tag) => `#${tag}`).join('  ')}
-                  </Text>
-                )}
                 {(selectedJournal.linkedMemberIds ?? []).length > 0 ? (
                   <View style={styles.chipRow}>
                     <Text style={[styles.muted, { color: theme.muted }]}>
-                      linked:
+                      {(selectedJournal.linkedMemberIds ?? []).length > 1
+                        ? 'Authors:'
+                        : 'Author:'}
                     </Text>
                     {(selectedJournal.linkedMemberIds ?? []).map((id) => {
-                      const linked = memberById.get(id);
-                      if (!linked) return null;
+                      const author = memberById.get(id);
+                      if (!author) return null;
                       return (
                         <Pressable
                           key={id}
@@ -2282,16 +3342,39 @@ function App() {
                           <Text
                             style={[styles.formText, { color: theme.text }]}
                           >
-                            {linked.symbol} {linked.name}
+                            {author.symbol} {author.name}
                           </Text>
                         </Pressable>
                       );
                     })}
                   </View>
                 ) : null}
-                <Text style={[styles.logNote, { color: theme.muted }]}>
-                  {selectedJournal.notes || '(no notes)'}
-                </Text>
+                {selectedJournal.tags.length > 0 && (
+                  <View style={styles.tagRowWrap}>
+                    {selectedJournal.tags.map((tag) => (
+                      <Pressable
+                        key={tag}
+                        hitSlop={8}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Filter journal by tag ${tag}`}
+                        onPress={() => filterJournalsByTag(tag)}
+                      >
+                        <Text
+                          style={[styles.logTags, { color: theme.purpleText }]}
+                        >
+                          #{tag}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                )}
+                {selectedJournal.notes ? (
+                  <JournalMarkdown text={selectedJournal.notes} theme={theme} />
+                ) : (
+                  <Text style={[styles.logNote, { color: theme.muted }]}>
+                    (no notes)
+                  </Text>
+                )}
               </View>
               <View style={styles.profileActions}>
                 <ActionButton
@@ -2308,8 +3391,10 @@ function App() {
                     setModal('journal');
                   }}
                 >
-                  ✦ edit entry
+                  ✦ Edit entry
                 </ActionButton>
+              </View>
+              <View style={styles.dangerZone}>
                 <ActionButton
                   style={[
                     styles.pillAction,
@@ -2320,27 +3405,30 @@ function App() {
                   ]}
                   textColor={theme.dangerText || '#df8d9f'}
                   onPress={() => {
-                    Alert.alert('Delete this journal entry?', undefined, [
-                      { text: 'Cancel', style: 'cancel' },
-                      {
-                        text: 'Delete',
-                        style: 'destructive',
-                        onPress: () => {
-                          pushUndoSnapshot();
-                          setData((current) => ({
-                            ...current,
-                            journals: current.journals.filter(
-                              (j) => j.id !== selectedJournal.id,
-                            ),
-                          }));
-                          navigate('journal');
-                          setNotice('Journal entry deleted.');
+                    Alert.alert(
+                      'Delete this journal entry?',
+                      'This permanently deletes it. Undo is available right after deleting.',
+                      [
+                        { text: 'Cancel', style: 'cancel' },
+                        {
+                          text: 'Delete',
+                          style: 'destructive',
+                          onPress: () => {
+                            pushAndSet((current) => ({
+                              ...current,
+                              journals: current.journals.filter(
+                                (j) => j.id !== selectedJournal.id,
+                              ),
+                            }));
+                            navigate('journal');
+                            showNotice('Journal entry deleted.');
+                          },
                         },
-                      },
-                    ]);
+                      ],
+                    );
                   }}
                 >
-                  ▱ delete entry
+                  ▱ Delete entry
                 </ActionButton>
               </View>
             </ScrollView>
@@ -2356,14 +3444,39 @@ function App() {
                 style={styles.addButton}
                 textColor={theme.purpleText}
                 accessibilityLabel="Back"
-                onPress={() => navigate('home')}
+                onPress={() => {
+                  if (!goBack()) navigate('home');
+                }}
               >
                 ‹
               </ActionButton>
               <Text style={[styles.headerTitle, { color: theme.text }]}>
-                front timeline
+                Front timeline
               </Text>
             </View>
+            <View style={styles.chipRow}>
+              <Pressable
+                style={styles.chip}
+                accessibilityRole="button"
+                accessibilityLabel="Start fronting"
+                onPress={() => setFrontModal({ mode: 'live' })}
+              >
+                <Text style={[styles.formText, { color: theme.text }]}>
+                  ＋ Start fronting
+                </Text>
+              </Pressable>
+              <Pressable
+                style={styles.chip}
+                accessibilityRole="button"
+                accessibilityLabel="Add past session"
+                onPress={() => setFrontModal({ mode: 'past' })}
+              >
+                <Text style={[styles.formText, { color: theme.text }]}>
+                  ＋ Add past session
+                </Text>
+              </Pressable>
+            </View>
+            <MobileFrontWeekStats data={data} now={Date.now()} theme={theme} />
             {frontOverview.ongoing.length > 0 ? (
               <View
                 style={[
@@ -2372,11 +3485,11 @@ function App() {
                 ]}
               >
                 <Text style={[styles.muted, { color: theme.muted }]}>
-                  currently fronting
+                  Currently fronting
                 </Text>
-                {frontOverview.ongoing.map((entry) => (
-                  <View key={entry.memberId} style={styles.frontActivityRow}>
-                    <Avatar member={entry.member} customSize={32} />
+                {ongoingGroups.map((group) => (
+                  <View key={group.id} style={styles.frontActivityRow}>
+                    <Avatar member={group.members[0]?.member} customSize={32} />
                     <View style={styles.frontActivityCopy}>
                       <Text
                         style={[
@@ -2385,16 +3498,98 @@ function App() {
                         ]}
                         numberOfLines={1}
                       >
-                        {entry.member.name}
+                        {group.members
+                          .map(
+                            (item) => item.member?.name ?? '(unknown member)',
+                          )
+                          .join(', ')}
+                        {group.memberIds.length > 1
+                          ? ` · primary: ${
+                              memberById.get(group.primaryMemberId)?.name ?? ''
+                            }`
+                          : ''}
                       </Text>
                       <Text
                         style={[styles.muted, { color: theme.muted }]}
                         numberOfLines={1}
                       >
-                        {entry.startedAt
-                          ? `since ${formatDate(entry.startedAt)} · ${formatTime(entry.startedAt)} · ${formatDuration(entry.durationMs)}`
+                        {group.startedAt
+                          ? `since ${formatDate(group.startedAt)} · ${formatTime(group.startedAt)} · ${formatDuration(group.durationMs)}`
                           : 'fronting'}
                       </Text>
+                      {group.note ? (
+                        <Text
+                          style={[styles.muted, { color: theme.muted }]}
+                          numberOfLines={2}
+                        >
+                          {group.note}
+                        </Text>
+                      ) : null}
+                      {group.tags?.length ? (
+                        <Text
+                          style={[
+                            styles.purpleText,
+                            { color: theme.purpleText },
+                          ]}
+                        >
+                          {group.tags.map((tag) => `#${tag}`).join(' ')}
+                        </Text>
+                      ) : null}
+                      {group.memberIds.length > 1 && (
+                        <View style={styles.chipRow}>
+                          {group.members
+                            .filter(
+                              (item) => item.memberId !== group.primaryMemberId,
+                            )
+                            .map((item) => (
+                              <Pressable
+                                key={item.memberId}
+                                style={styles.chip}
+                                accessibilityRole="button"
+                                accessibilityLabel={`Make ${item.member.name} primary`}
+                                onPress={() =>
+                                  makeFrontPrimary(group, item.memberId)
+                                }
+                              >
+                                <Text
+                                  style={[
+                                    styles.formText,
+                                    { color: theme.text },
+                                  ]}
+                                >
+                                  Make {item.member.name} primary
+                                </Text>
+                              </Pressable>
+                            ))}
+                        </View>
+                      )}
+                    </View>
+                    <View>
+                      {group.members.map((item) => (
+                        <Pressable
+                          key={item.memberId}
+                          hitSlop={8}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Stop ${item.member.name} fronting`}
+                          onPress={() =>
+                            applyFrontingChange(
+                              removeFront(data, item.memberId),
+                              `${item.member.name} is no longer fronting.`,
+                            )
+                          }
+                        >
+                          <Text
+                            style={[
+                              styles.purpleText,
+                              {
+                                color: theme.dangerText || '#df8d9f',
+                              },
+                            ]}
+                          >
+                            Stop
+                          </Text>
+                        </Pressable>
+                      ))}
                     </View>
                   </View>
                 ))}
@@ -2412,7 +3607,7 @@ function App() {
                           style: 'destructive',
                           onPress: () =>
                             applyFrontingChange(
-                              applyEndFronting(data),
+                              reconcileFronting(data, []),
                               'Fronting ended.',
                             ),
                         },
@@ -2420,66 +3615,263 @@ function App() {
                     );
                   }}
                 >
-                  end all fronting
+                  End all fronting
                 </ActionButton>
               </View>
             ) : null}
             <SectionTitle theme={theme}>
-              front entries · {frontOverview.entries.length}
+              Past sessions · {frontsFiltered.length}
             </SectionTitle>
-            {frontOverview.entries.length === 0 ? (
+            {frontGroups.some((group) => !group.ongoing) ? (
+              <View style={styles.chipRow}>
+                <Pressable
+                  style={[
+                    styles.chip,
+                    frontsMemberFilter === 'all' && styles.chipActive,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityState={{
+                    selected: frontsMemberFilter === 'all',
+                  }}
+                  accessibilityLabel="Show all members"
+                  onPress={() => {
+                    setFrontsMemberFilter('all');
+                    setFrontMergeSelection(new Set());
+                  }}
+                >
+                  <Text style={[styles.formText, { color: theme.text }]}>
+                    All members
+                  </Text>
+                </Pressable>
+                {[
+                  ...new Set(
+                    frontGroups
+                      .filter((group) => !group.ongoing)
+                      .flatMap((group) => group.memberIds),
+                  ),
+                ].map((id) => {
+                  const filterMember = memberById.get(id);
+                  if (!filterMember) return null;
+                  return (
+                    <Pressable
+                      key={id}
+                      style={[
+                        styles.chip,
+                        frontsMemberFilter === id && styles.chipActive,
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityState={{
+                        selected: frontsMemberFilter === id,
+                      }}
+                      accessibilityLabel={`Show sessions for ${filterMember.name}`}
+                      onPress={() => {
+                        setFrontsMemberFilter(id);
+                        setFrontMergeSelection(new Set());
+                      }}
+                    >
+                      <Text style={[styles.formText, { color: theme.text }]}>
+                        {filterMember.name}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ) : null}
+            {frontsFiltered.length === 0 ? (
               <EmptyState
-                title="No front entries yet"
-                message="Set who is fronting from the home screen to start a session."
-                action="back to home"
+                title="No past sessions"
+                message="Sessions will appear here once fronting ends."
+                action="Back to home"
                 onPress={() => navigate('home')}
                 theme={theme}
               />
             ) : (
               <View style={styles.stack}>
-                {frontOverview.entries.map((entry) => (
-                  <View
-                    key={entry.id}
-                    style={[
-                      styles.journalDetailCard,
-                      { backgroundColor: theme.surface },
-                    ]}
-                  >
-                    <View style={styles.frontActivityRow}>
-                      <Avatar member={entry.member} customSize={32} />
-                      <View style={styles.frontActivityCopy}>
-                        <Text
+                {frontsGrouped.map((group) => (
+                  <View key={group.key || 'unknown-date'}>
+                    <Text
+                      style={[
+                        styles.muted,
+                        styles.dayHeader,
+                        { color: theme.muted },
+                      ]}
+                    >
+                      {dayGroupLabel(group.key)}
+                    </Text>
+                    {group.entries.map((entry) => {
+                      const allSelected = entry.sessionIds.every((id) =>
+                        frontMergeSelection.has(id),
+                      );
+                      return (
+                        <View
+                          key={entry.id}
                           style={[
-                            styles.frontActivityName,
-                            { color: theme.text },
-                          ]}
-                          numberOfLines={1}
-                        >
-                          {entry.member?.name ?? '(unknown member)'}
-                          {entry.ongoing ? ' · ongoing' : ''}
-                        </Text>
-                        <Text style={[styles.muted, { color: theme.muted }]}>
-                          {entry.startedAt
-                            ? `${formatDate(entry.startedAt)} · ${formatTime(entry.startedAt)}`
-                            : 'start time unknown'}
-                          {entry.endedAt
-                            ? ` → ${formatDate(entry.endedAt)} · ${formatTime(entry.endedAt)}`
-                            : ''}
-                        </Text>
-                        <Text
-                          style={[
-                            styles.purpleText,
-                            { color: theme.purpleText },
+                            styles.journalDetailCard,
+                            { backgroundColor: theme.surface },
                           ]}
                         >
-                          {entry.ongoing
-                            ? `ongoing · ${formatDuration(entry.durationMs)}`
-                            : formatDuration(entry.durationMs)}
-                        </Text>
-                      </View>
-                    </View>
+                          <View style={styles.frontActivityRow}>
+                            <Pressable
+                              hitSlop={10}
+                              accessibilityRole="switch"
+                              accessibilityState={{ checked: allSelected }}
+                              accessibilityLabel="Select session for merging"
+                              onPress={() => toggleFrontMerge(entry)}
+                            >
+                              <Text
+                                style={[
+                                  styles.purpleText,
+                                  { color: theme.purpleText, fontSize: 16 },
+                                ]}
+                              >
+                                {allSelected ? '☑' : '☐'}
+                              </Text>
+                            </Pressable>
+                            <Avatar
+                              member={entry.members[0]?.member}
+                              customSize={32}
+                            />
+                            <View style={styles.frontActivityCopy}>
+                              <Text
+                                style={[
+                                  styles.frontActivityName,
+                                  { color: theme.text },
+                                ]}
+                                numberOfLines={1}
+                              >
+                                {entry.members
+                                  .map(
+                                    (item) =>
+                                      item.member?.name ?? '(unknown member)',
+                                  )
+                                  .join(', ')}
+                              </Text>
+                              {entry.approximate ? (
+                                <Text
+                                  style={[
+                                    styles.purpleText,
+                                    { color: theme.purpleText },
+                                  ]}
+                                >
+                                  approx.
+                                </Text>
+                              ) : null}
+                              <Text
+                                style={[styles.muted, { color: theme.muted }]}
+                              >
+                                {entry.startedAt
+                                  ? `${formatDate(entry.startedAt)} · ${formatTime(entry.startedAt)}`
+                                  : 'start time unknown'}
+                                {entry.endedAt
+                                  ? ` → ${formatDate(entry.endedAt)} · ${formatTime(entry.endedAt)}`
+                                  : ''}
+                              </Text>
+                              <Text
+                                style={[
+                                  styles.purpleText,
+                                  { color: theme.purpleText },
+                                ]}
+                              >
+                                {formatDuration(entry.durationMs)}
+                              </Text>
+                              {entry.note ? (
+                                <Text
+                                  style={[styles.muted, { color: theme.muted }]}
+                                  numberOfLines={2}
+                                >
+                                  {entry.note}
+                                </Text>
+                              ) : null}
+                              {entry.tags?.length ? (
+                                <Text
+                                  style={[styles.muted, { color: theme.muted }]}
+                                >
+                                  {entry.tags.map((tag) => `#${tag}`).join(' ')}
+                                </Text>
+                              ) : null}
+                            </View>
+                          </View>
+                          <View style={styles.chipRow}>
+                            <Pressable
+                              style={styles.chip}
+                              accessibilityRole="button"
+                              accessibilityLabel="Edit front session"
+                              onPress={() =>
+                                setFrontModal({ mode: 'edit', entry })
+                              }
+                            >
+                              <Text
+                                style={[styles.formText, { color: theme.text }]}
+                              >
+                                Edit
+                              </Text>
+                            </Pressable>
+                            <Pressable
+                              style={styles.chip}
+                              accessibilityRole="button"
+                              accessibilityLabel="Delete front session"
+                              onPress={() =>
+                                Alert.alert(
+                                  'Delete front entry?',
+                                  'Delete this fronting session from the timeline? You can undo this right away.',
+                                  [
+                                    { text: 'Cancel', style: 'cancel' },
+                                    {
+                                      text: 'Delete',
+                                      style: 'destructive',
+                                      onPress: () => {
+                                        pushAndSet(
+                                          deleteFrontEntry(
+                                            data,
+                                            entry.sessionIds[0],
+                                          ),
+                                        );
+                                        showNotice('Front entry deleted.');
+                                      },
+                                    },
+                                  ],
+                                )
+                              }
+                            >
+                              <Text style={{ color: '#df8d9f', fontSize: 11 }}>
+                                Delete
+                              </Text>
+                            </Pressable>
+                          </View>
+                        </View>
+                      );
+                    })}
                   </View>
                 ))}
+              </View>
+            )}
+            {frontMergeSelection.size > 0 && (
+              <View style={styles.bulkBar}>
+                <Text style={[styles.formText, { color: theme.text }]}>
+                  {frontMergeSelection.size} selected
+                </Text>
+                <Pressable
+                  style={styles.bareAction}
+                  accessibilityRole="button"
+                  accessibilityLabel="Merge selected sessions"
+                  onPress={mergeSelectedFrontEntries}
+                >
+                  <Text
+                    style={[styles.purpleText, { color: theme.purpleText }]}
+                  >
+                    Merge
+                  </Text>
+                </Pressable>
+                <Pressable
+                  style={styles.bareAction}
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear session selection"
+                  onPress={() => setFrontMergeSelection(new Set())}
+                >
+                  <Text style={[styles.purpleText, { color: theme.muted }]}>
+                    Clear
+                  </Text>
+                </Pressable>
               </View>
             )}
           </>
@@ -2487,8 +3879,8 @@ function App() {
 
         {screen === 'settings' && (
           <>
-            <Header title="settings" theme={theme} />
-            <SectionTitle theme={theme}>system profile</SectionTitle>
+            <Header title="Settings" theme={theme} />
+            <SectionTitle theme={theme}>System profile</SectionTitle>
             <View
               style={[styles.settingsCard, { backgroundColor: theme.surface }]}
             >
@@ -2496,16 +3888,41 @@ function App() {
                 {data.systemProfile.avatarUrl ? (
                   <Image
                     source={{ uri: data.systemProfile.avatarUrl }}
-                    style={styles.systemAvatarLarge}
+                    style={[
+                      styles.systemAvatarLarge,
+                      { borderColor: data.systemProfile.color },
+                    ]}
                     accessibilityLabel={`${systemDisplayName} avatar preview`}
                   />
                 ) : null}
+                <Pressable
+                  style={styles.chip}
+                  accessibilityRole="button"
+                  accessibilityLabel="Choose system avatar image from photos"
+                  onPress={async () => {
+                    try {
+                      const dataUrl = await pickAvatarImage();
+                      if (dataUrl) updateSystemProfile({ avatarUrl: dataUrl });
+                    } catch (pickerError) {
+                      showNotice(
+                        pickerError instanceof Error
+                          ? pickerError.message
+                          : 'Could not choose that image.',
+                        'error',
+                      );
+                    }
+                  }}
+                >
+                  <Text style={[styles.formText, { color: theme.text }]}>
+                    Choose system image…
+                  </Text>
+                </Pressable>
                 {[
                   ['name', `${data.settings.systemTerm} name`],
-                  ['pronouns', 'pronouns'],
-                  ['tag', 'tag'],
-                  ['description', 'description'],
-                  ['avatarUrl', 'avatar URL'],
+                  ['pronouns', 'Pronouns'],
+                  ['tag', 'Tag'],
+                  ['description', 'Description'],
+                  ['avatarUrl', 'Avatar URL'],
                 ].map(([key, label]) => (
                   <View key={key}>
                     <Text
@@ -2517,13 +3934,28 @@ function App() {
                       {label}
                     </Text>
                     <TextInput
-                      value={data.systemProfile[key]}
+                      value={
+                        key === 'avatarUrl' &&
+                        (data.systemProfile[key] ?? '').startsWith('data:')
+                          ? ''
+                          : (data.systemProfile[key] ?? '')
+                      }
                       onChangeText={(value) =>
                         updateSystemProfile({ [key]: value })
                       }
                       placeholder={label}
                       placeholderTextColor={theme.muted}
                       autoCapitalize="none"
+                      accessibilityLabel={label}
+                      maxLength={
+                        key === 'tag'
+                          ? 12
+                          : key === 'pronouns'
+                            ? 80
+                            : key === 'avatarUrl'
+                              ? 2048
+                              : undefined
+                      }
                       style={[
                         styles.formInput,
                         {
@@ -2533,70 +3965,176 @@ function App() {
                         },
                       ]}
                     />
+                    {key === 'tag' ? (
+                      <Text style={[styles.muted, { color: theme.muted }]}>
+                        Up to 12 characters
+                      </Text>
+                    ) : null}
                   </View>
                 ))}
                 {data.systemProfile.avatarUrl ? (
                   <Pressable
+                    style={styles.bareAction}
+                    accessibilityRole="button"
+                    accessibilityLabel="Remove avatar"
                     onPress={() => updateSystemProfile({ avatarUrl: '' })}
                   >
                     <Text
                       style={[styles.purpleText, { color: theme.purpleText }]}
                     >
-                      remove avatar
+                      Remove avatar
                     </Text>
                   </Pressable>
                 ) : null}
-              </View>
-            </View>
-            <SectionTitle theme={theme}>appearance</SectionTitle>
-            <View
-              style={[styles.settingsCard, { backgroundColor: theme.surface }]}
-            >
-              <View style={styles.settingsRow}>
-                <Text style={[styles.settingText, { color: theme.text }]}>
-                  dark mode
-                </Text>
-                <Switch
-                  value={data.settings.darkMode}
-                  onValueChange={(darkMode) =>
-                    setData((current) => ({
-                      ...current,
-                      settings: { ...current.settings, darkMode },
-                    }))
-                  }
-                  trackColor={{ false: '#4a465a', true: data.settings.accent }}
-                />
-              </View>
-              <View style={styles.settingsRow}>
-                <Text style={[styles.settingText, { color: theme.text }]}>
-                  high contrast
-                </Text>
-                <Switch
-                  value={data.settings.highContrast === true}
-                  onValueChange={(highContrast) =>
-                    setData((current) => ({
-                      ...current,
-                      settings: { ...current.settings, highContrast },
-                    }))
-                  }
-                  trackColor={{ false: '#4a465a', true: data.settings.accent }}
-                />
-              </View>
-              <View style={styles.settingsRow}>
-                <Text style={[styles.settingText, { color: theme.text }]}>
-                  accent color
+                <Text
+                  style={[styles.profileControlLabel, { color: theme.muted }]}
+                >
+                  System color
                 </Text>
                 <View style={styles.swatches}>
                   {profileColors.map((color) => (
                     <Pressable
                       key={color}
+                      accessibilityRole="button"
+                      accessibilityState={{
+                        selected:
+                          String(data.systemProfile.color).toLowerCase() ===
+                          color,
+                      }}
+                      accessibilityLabel={`Set system color ${color}`}
+                      hitSlop={14}
+                      onPress={() => {
+                        updateSystemProfile({ color });
+                        setSystemColorHex('');
+                      }}
+                      style={[
+                        styles.swatch,
+                        { backgroundColor: color },
+                        String(data.systemProfile.color).toLowerCase() ===
+                          color && styles.swatchSelected,
+                      ]}
+                    />
+                  ))}
+                </View>
+                <TextInput
+                  value={systemColorHex}
+                  onChangeText={(value) => {
+                    setSystemColorHex(value);
+                    if (/^#[0-9a-f]{6}$/i.test(value.trim())) {
+                      updateSystemProfile({
+                        color: value.trim().toLowerCase(),
+                      });
+                    }
+                  }}
+                  onBlur={() => {
+                    if (
+                      systemColorHex &&
+                      !/^#[0-9a-f]{6}$/i.test(systemColorHex.trim())
+                    ) {
+                      setSystemColorHex('');
+                    }
+                  }}
+                  placeholder={data.systemProfile.color}
+                  placeholderTextColor={theme.muted}
+                  autoCapitalize="none"
+                  maxLength={7}
+                  accessibilityLabel="System color hex"
+                  style={[
+                    styles.formInput,
+                    {
+                      backgroundColor: theme.background,
+                      borderColor: theme.border,
+                      color: theme.text,
+                    },
+                  ]}
+                />
+                {systemColorHex &&
+                !/^#[0-9a-f]{6}$/i.test(systemColorHex.trim()) ? (
+                  <Text style={styles.errorText}>Use the format #rrggbb</Text>
+                ) : null}
+              </View>
+            </View>
+            <SectionTitle theme={theme}>Appearance</SectionTitle>
+            <View
+              style={[styles.settingsCard, { backgroundColor: theme.surface }]}
+            >
+              <View style={styles.settingsRow}>
+                <View>
+                  <Text style={[styles.settingText, { color: theme.text }]}>
+                    Theme preset
+                  </Text>
+                  <Text style={[styles.muted, { color: theme.muted }]}>
+                    A starting point — fine-tune below.
+                  </Text>
+                </View>
+                <View style={styles.themePresetWrap}>
+                  {THEME_PRESETS.map((preset) => {
+                    const selected =
+                      data.settings.darkMode === preset.darkMode &&
+                      data.settings.accent.toLowerCase() === preset.accent;
+                    return (
+                      <Pressable
+                        key={preset.name}
+                        style={[styles.chip, selected && styles.chipActive]}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected }}
+                        accessibilityLabel={`Use ${preset.name} theme preset`}
+                        onPress={() => {
+                          updateSettings({
+                            darkMode: preset.darkMode,
+                            accent: preset.accent,
+                          });
+                          setAccentHex('');
+                        }}
+                      >
+                        <Text style={[styles.formText, { color: theme.text }]}>
+                          {preset.name} · {preset.darkMode ? 'Dark' : 'Light'}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+              <View style={styles.settingsRow}>
+                <Text style={[styles.settingText, { color: theme.text }]}>
+                  Dark mode
+                </Text>
+                <Switch
+                  value={data.settings.darkMode}
+                  onValueChange={(darkMode) => updateSettings({ darkMode })}
+                  trackColor={{ false: '#4a465a', true: data.settings.accent }}
+                />
+              </View>
+              <View style={styles.settingsRow}>
+                <Text style={[styles.settingText, { color: theme.text }]}>
+                  High contrast
+                </Text>
+                <Switch
+                  value={data.settings.highContrast === true}
+                  onValueChange={(highContrast) =>
+                    updateSettings({ highContrast })
+                  }
+                  trackColor={{ false: '#4a465a', true: data.settings.accent }}
+                />
+              </View>
+              <View style={styles.settingsRow}>
+                <Text style={[styles.settingText, { color: theme.text }]}>
+                  Accent color
+                </Text>
+                <View style={styles.swatches}>
+                  {profileColors.map((color) => (
+                    <Pressable
+                      key={color}
+                      accessibilityRole="button"
+                      accessibilityState={{
+                        selected: data.settings.accent === color,
+                      }}
                       accessibilityLabel={`Set accent ${color}`}
-                      onPress={() =>
-                        setData((current) => ({
-                          ...current,
-                          settings: { ...current.settings, accent: color },
-                        }))
-                      }
+                      hitSlop={14}
+                      onPress={() => {
+                        updateSettings({ accent: color });
+                        setAccentHex('');
+                      }}
                       style={[
                         styles.swatch,
                         { backgroundColor: color },
@@ -2608,37 +4146,117 @@ function App() {
               </View>
               <View style={styles.settingsRow}>
                 <Text style={[styles.settingText, { color: theme.text }]}>
-                  fronting mode
+                  Custom accent
                 </Text>
-                <View style={styles.chipRow}>
-                  {[
-                    ['single', 'single front'],
-                    ['multiple', 'multiple'],
-                  ].map(([value, label]) => (
+                <TextInput
+                  value={accentHex}
+                  onChangeText={(value) => {
+                    setAccentHex(value);
+                    if (/^#[0-9a-f]{6}$/i.test(value.trim())) {
+                      updateSettings({ accent: value.trim().toLowerCase() });
+                    }
+                  }}
+                  onBlur={() => {
+                    if (
+                      accentHex &&
+                      !/^#[0-9a-f]{6}$/i.test(accentHex.trim())
+                    ) {
+                      setAccentHex('');
+                    }
+                  }}
+                  placeholder={data.settings.accent}
+                  placeholderTextColor={theme.muted}
+                  autoCapitalize="none"
+                  maxLength={7}
+                  accessibilityLabel="Custom accent color hex"
+                  style={[
+                    styles.formInput,
+                    styles.termInput,
+                    {
+                      backgroundColor: theme.background,
+                      borderColor: theme.border,
+                      color: theme.text,
+                    },
+                  ]}
+                />
+              </View>
+              {accentHex && !/^#[0-9a-f]{6}$/i.test(accentHex.trim()) ? (
+                <Text style={[styles.errorText, { padding: 13 }]}>
+                  Use the format #rrggbb
+                </Text>
+              ) : null}
+              <View style={styles.settingsRow}>
+                <Text style={[styles.settingText, { color: theme.text }]}>
+                  Font size
+                </Text>
+                <View
+                  style={styles.stepperRow}
+                  accessibilityRole="adjustable"
+                  accessibilityLabel="Font size"
+                  accessibilityValue={{
+                    min: 12,
+                    max: 24,
+                    now: data.settings.fontSize || 16,
+                    text: `${data.settings.fontSize || 16} pixels`,
+                  }}
+                >
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Decrease font size"
+                    style={styles.stepperButton}
+                    onPress={() =>
+                      updateSettings({
+                        fontSize: Math.max(
+                          12,
+                          (data.settings.fontSize || 16) - 1,
+                        ),
+                      })
+                    }
+                  >
+                    <Text style={styles.formText}>−</Text>
+                  </Pressable>
+                  <Text style={styles.stepperValue}>
+                    {data.settings.fontSize || 16}px
+                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Increase font size"
+                    style={styles.stepperButton}
+                    onPress={() =>
+                      updateSettings({
+                        fontSize: Math.min(
+                          24,
+                          (data.settings.fontSize || 16) + 1,
+                        ),
+                      })
+                    }
+                  >
+                    <Text style={styles.formText}>+</Text>
+                  </Pressable>
+                </View>
+              </View>
+              <View style={styles.settingsRow}>
+                <Text style={[styles.settingText, { color: theme.text }]}>
+                  Font family
+                </Text>
+                <View style={[styles.chipRow, { marginVertical: 0 }]}>
+                  {fontChoices.map((choice) => (
                     <Pressable
-                      key={value}
+                      key={choice}
                       style={[
                         styles.chip,
-                        (data.settings.frontingMode ?? 'multiple') === value &&
+                        data.settings.fontChoice === choice &&
                           styles.chipActive,
                       ]}
-                      accessibilityRole="switch"
+                      accessibilityRole="button"
                       accessibilityState={{
-                        checked:
-                          (data.settings.frontingMode ?? 'multiple') === value,
+                        selected: data.settings.fontChoice === choice,
                       }}
-                      onPress={() =>
-                        setData((current) => ({
-                          ...current,
-                          settings: {
-                            ...current.settings,
-                            frontingMode: value,
-                          },
-                        }))
-                      }
+                      accessibilityLabel={`Use font ${choice.split(',')[0]}`}
+                      onPress={() => updateSettings({ fontChoice: choice })}
                     >
                       <Text style={[styles.formText, { color: theme.text }]}>
-                        {label}
+                        {choice.split(',')[0]}
                       </Text>
                     </Pressable>
                   ))}
@@ -2646,15 +4264,62 @@ function App() {
               </View>
               <View style={styles.settingsRow}>
                 <Text style={[styles.settingText, { color: theme.text }]}>
-                  check-in reminders
+                  Term for members
+                </Text>
+                <TextInput
+                  value={data.settings.memberTerm ?? 'member'}
+                  onChangeText={(value) =>
+                    updateSettings({ memberTerm: value.slice(0, 24) })
+                  }
+                  placeholder="member"
+                  placeholderTextColor={theme.muted}
+                  autoCapitalize="none"
+                  maxLength={24}
+                  accessibilityLabel="Term for members"
+                  style={[
+                    styles.formInput,
+                    styles.termInput,
+                    {
+                      backgroundColor: theme.background,
+                      borderColor: theme.border,
+                      color: theme.text,
+                    },
+                  ]}
+                />
+              </View>
+              <View style={styles.settingsRow}>
+                <Text style={[styles.settingText, { color: theme.text }]}>
+                  Term for your system
+                </Text>
+                <TextInput
+                  value={data.settings.systemTerm ?? 'system'}
+                  onChangeText={(value) =>
+                    updateSettings({ systemTerm: value.slice(0, 24) })
+                  }
+                  placeholder="system"
+                  placeholderTextColor={theme.muted}
+                  autoCapitalize="none"
+                  maxLength={24}
+                  accessibilityLabel="Term for your system"
+                  style={[
+                    styles.formInput,
+                    styles.termInput,
+                    {
+                      backgroundColor: theme.background,
+                      borderColor: theme.border,
+                      color: theme.text,
+                    },
+                  ]}
+                />
+              </View>
+              <View style={styles.settingsRow}>
+                <Text style={[styles.settingText, { color: theme.text }]}>
+                  Check-in reminders
                 </Text>
                 <Switch
                   value={data.settings.checkInReminders === true}
                   onValueChange={(checkInReminders) =>
-                    setData((current) => ({
-                      ...current,
-                      settings: { ...current.settings, checkInReminders },
-                    }))
+                    updateSettings({ checkInReminders })
                   }
                   trackColor={{ false: '#4a465a', true: data.settings.accent }}
                 />
@@ -2662,7 +4327,7 @@ function App() {
               {data.settings.checkInReminders ? (
                 <View style={styles.settingsRow}>
                   <Text style={[styles.settingText, { color: theme.text }]}>
-                    remind every
+                    Remind every
                   </Text>
                   <View style={styles.chipRow}>
                     {[6, 12, 24, 48, 168].map((hours) => (
@@ -2673,14 +4338,14 @@ function App() {
                           data.settings.checkInIntervalHours === hours &&
                             styles.chipActive,
                         ]}
+                        accessibilityRole="button"
+                        accessibilityState={{
+                          selected:
+                            data.settings.checkInIntervalHours === hours,
+                        }}
+                        accessibilityLabel={`Remind every ${hours >= 48 ? `${hours / 24} days` : `${hours} hours`}`}
                         onPress={() =>
-                          setData((current) => ({
-                            ...current,
-                            settings: {
-                              ...current.settings,
-                              checkInIntervalHours: hours,
-                            },
-                          }))
+                          updateSettings({ checkInIntervalHours: hours })
                         }
                       >
                         <Text style={[styles.formText, { color: theme.text }]}>
@@ -2693,7 +4358,7 @@ function App() {
               ) : null}
             </View>
             <SectionTitle theme={theme}>
-              archived members · {data.archivedMembers.length}
+              Archived members · {data.archivedMembers.length}
             </SectionTitle>
             <View
               style={[styles.settingsCard, { backgroundColor: theme.surface }]}
@@ -2718,21 +4383,26 @@ function App() {
                       </Text>
                     </View>
                     <Pressable
+                      style={styles.bareAction}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Restore ${member.name}`}
                       onPress={() => {
-                        pushUndoSnapshot();
-                        setData((current) =>
+                        pushAndSet((current) =>
                           applyRestoreArchivedMember(current, member.id),
                         );
-                        setNotice('Member restored.');
+                        showNotice('Member restored.');
                       }}
                     >
                       <Text
                         style={[styles.purpleText, { color: theme.purpleText }]}
                       >
-                        restore
+                        Restore
                       </Text>
                     </Pressable>
                     <Pressable
+                      style={styles.bareAction}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Permanently delete ${member.name}`}
                       onPress={() =>
                         Alert.alert(
                           'Permanently delete?',
@@ -2743,11 +4413,10 @@ function App() {
                               text: 'Delete permanently',
                               style: 'destructive',
                               onPress: () => {
-                                pushUndoSnapshot();
-                                setData((current) =>
+                                pushAndSet((current) =>
                                   permanentlyDeleteMember(current, member.id),
                                 );
-                                setNotice(
+                                showNotice(
                                   'Archived member permanently deleted.',
                                 );
                               },
@@ -2756,14 +4425,14 @@ function App() {
                         )
                       }
                     >
-                      <Text style={styles.dangerText}>delete permanently</Text>
+                      <Text style={styles.dangerText}>Delete permanently</Text>
                     </Pressable>
                   </View>
                 ))
               )}
             </View>
             <SectionTitle theme={theme}>
-              recently deleted · {deletedMembers.length}
+              Recently deleted · {deletedMembers.length}
             </SectionTitle>
             <View
               style={[styles.settingsCard, { backgroundColor: theme.surface }]}
@@ -2788,21 +4457,26 @@ function App() {
                       </Text>
                     </View>
                     <Pressable
+                      style={styles.bareAction}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Restore ${member.name}`}
                       onPress={() => {
-                        pushUndoSnapshot();
-                        setData((current) =>
+                        pushAndSet((current) =>
                           restoreDeletedMember(current, member.id),
                         );
-                        setNotice('Member restored from recently deleted.');
+                        showNotice('Member restored from recently deleted.');
                       }}
                     >
                       <Text
                         style={[styles.purpleText, { color: theme.purpleText }]}
                       >
-                        restore
+                        Restore
                       </Text>
                     </Pressable>
                     <Pressable
+                      style={styles.bareAction}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Permanently delete ${member.name}`}
                       onPress={() =>
                         Alert.alert(
                           'Permanently delete?',
@@ -2813,49 +4487,211 @@ function App() {
                               text: 'Delete permanently',
                               style: 'destructive',
                               onPress: () => {
-                                pushUndoSnapshot();
-                                setData((current) =>
+                                pushAndSet((current) =>
                                   permanentlyDeleteMember(current, member.id),
                                 );
-                                setNotice('Member permanently deleted.');
+                                showNotice('Member permanently deleted.');
                               },
                             },
                           ],
                         )
                       }
                     >
-                      <Text style={styles.dangerText}>delete permanently</Text>
+                      <Text style={styles.dangerText}>Delete permanently</Text>
                     </Pressable>
                   </View>
                 ))
               )}
             </View>
-            <SectionTitle theme={theme}>data</SectionTitle>
+            <SectionTitle theme={theme}>Data</SectionTitle>
             <View
               style={[styles.settingsCard, { backgroundColor: theme.surface }]}
             >
               {undoCount > 0 ? (
-                <Pressable style={styles.settingAction} onPress={undoLast}>
+                <Pressable
+                  style={styles.settingAction}
+                  accessibilityRole="button"
+                  accessibilityLabel="Undo last change"
+                  accessibilityHint="Reverts the most recent change"
+                  onPress={undoLast}
+                >
                   <Text style={[styles.settingText, { color: theme.text }]}>
-                    undo last change
+                    Undo last change
                   </Text>
                 </Pressable>
               ) : null}
-              <Pressable style={styles.settingAction} onPress={exportData}>
+              <Pressable
+                style={styles.settingAction}
+                accessibilityRole="button"
+                accessibilityLabel="Export backup"
+                accessibilityHint="Saves a backup file you can share or keep"
+                onPress={exportData}
+              >
                 <Text style={[styles.settingText, { color: theme.text }]}>
-                  export backup
+                  Export backup
                 </Text>
               </Pressable>
-              <Pressable style={styles.settingAction} onPress={importData}>
+              <Pressable
+                style={styles.settingAction}
+                accessibilityRole="button"
+                accessibilityLabel="Import backup"
+                accessibilityHint="Restores data from a backup file"
+                onPress={importData}
+              >
                 <Text style={[styles.settingText, { color: theme.text }]}>
-                  import backup
+                  Import backup or Simply Plural export
                 </Text>
               </Pressable>
-              <Pressable style={styles.settingAction} onPress={clearData}>
-                <Text style={styles.dangerText}>clear local data</Text>
+              <Text style={[styles.muted, { color: theme.muted }]}>
+                {lastBackupAt
+                  ? `Last backup: ${new Date(lastBackupAt).toLocaleDateString()} · ${new Date(lastBackupAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+                  : 'Last backup: never'}
+              </Text>
+              <Text style={[styles.settingText, { color: theme.text }]}>
+                App lock · {appLock ? 'PIN on' : 'PIN off'}
+              </Text>
+              <Text style={[styles.muted, { color: theme.muted }]}>
+                Require a PIN on launch. Data itself stays unencrypted on this
+                device — device lock and filesystem protections apply.
+              </Text>
+              {appLock ? (
+                <>
+                  <TextInput
+                    value={lockCurrentPin}
+                    onChangeText={setLockCurrentPin}
+                    keyboardType="number-pad"
+                    secureTextEntry
+                    placeholder="Current PIN to remove lock"
+                    placeholderTextColor={theme.muted}
+                    style={styles.formInput}
+                    accessibilityLabel="Current PIN"
+                  />
+                  <Pressable
+                    style={styles.settingAction}
+                    accessibilityRole="button"
+                    accessibilityLabel="Remove PIN"
+                    onPress={async () => {
+                      setLockError('');
+                      setLockNotice('');
+                      if (verifyAppPin(lockCurrentPin)) {
+                        await clearAppPin();
+                        setLockCurrentPin('');
+                        setLockNotice('App lock removed.');
+                      } else {
+                        setLockError('Incorrect PIN.');
+                      }
+                    }}
+                  >
+                    <Text style={[styles.settingText, { color: theme.text }]}>
+                      Remove PIN
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    style={styles.settingAction}
+                    accessibilityRole="button"
+                    accessibilityLabel="Lock now"
+                    onPress={() => setLocked(true)}
+                  >
+                    <Text style={[styles.settingText, { color: theme.text }]}>
+                      Lock now
+                    </Text>
+                  </Pressable>
+                </>
+              ) : (
+                <>
+                  <TextInput
+                    value={lockPin}
+                    onChangeText={setLockPin}
+                    keyboardType="number-pad"
+                    secureTextEntry
+                    placeholder="New PIN (4–12 digits)"
+                    placeholderTextColor={theme.muted}
+                    style={styles.formInput}
+                    accessibilityLabel="New PIN"
+                  />
+                  <TextInput
+                    value={lockPinConfirm}
+                    onChangeText={setLockPinConfirm}
+                    keyboardType="number-pad"
+                    secureTextEntry
+                    placeholder="Confirm PIN"
+                    placeholderTextColor={theme.muted}
+                    style={styles.formInput}
+                    accessibilityLabel="Confirm PIN"
+                    onSubmitEditing={async () => {
+                      setLockError('');
+                      setLockNotice('');
+                      if (!/^\d{4,12}$/.test(lockPin)) {
+                        setLockError('Enter a PIN of 4 to 12 digits.');
+                      } else if (lockPin !== lockPinConfirm) {
+                        setLockError('PINs do not match.');
+                      } else {
+                        await setAppPin(lockPin);
+                        setLockPin('');
+                        setLockPinConfirm('');
+                        setLockNotice(
+                          'App lock is on. Stellarlink will ask for this PIN on launch.',
+                        );
+                      }
+                    }}
+                  />
+                  <Pressable
+                    style={styles.settingAction}
+                    accessibilityRole="button"
+                    accessibilityLabel="Turn on app lock"
+                    onPress={async () => {
+                      setLockError('');
+                      setLockNotice('');
+                      if (!/^\d{4,12}$/.test(lockPin)) {
+                        setLockError('Enter a PIN of 4 to 12 digits.');
+                      } else if (lockPin !== lockPinConfirm) {
+                        setLockError('PINs do not match.');
+                      } else {
+                        await setAppPin(lockPin);
+                        setLockPin('');
+                        setLockPinConfirm('');
+                        setLockNotice(
+                          'App lock is on. Stellarlink will ask for this PIN on launch.',
+                        );
+                      }
+                    }}
+                  >
+                    <Text style={[styles.settingText, { color: theme.text }]}>
+                      Turn on app lock
+                    </Text>
+                  </Pressable>
+                </>
+              )}
+              {lockError ? (
+                <Text style={[styles.errorText, { color: theme.dangerText }]}>
+                  {lockError}
+                </Text>
+              ) : null}
+              {lockNotice ? (
+                <Text style={[styles.muted, { color: theme.muted }]}>
+                  {lockNotice}
+                </Text>
+              ) : null}
+            </View>
+            <SectionTitle theme={theme}>Danger zone</SectionTitle>
+            <View
+              style={[
+                styles.settingsCard,
+                styles.dangerCard,
+                { backgroundColor: theme.surface },
+              ]}
+            >
+              <Pressable
+                style={styles.settingAction}
+                accessibilityRole="button"
+                accessibilityLabel="Clear local data"
+                accessibilityHint="Deletes all local data on this device"
+                onPress={clearData}
+              >
+                <Text style={styles.dangerText}>Clear local data</Text>
               </Pressable>
             </View>
-            <SectionTitle theme={theme}>about</SectionTitle>
+            <SectionTitle theme={theme}>About</SectionTitle>
             <View
               style={[
                 styles.settingsCard,
@@ -2867,7 +4703,9 @@ function App() {
                 Stellarlink · version 1.0
               </Text>
               <Text style={[styles.muted, { color: theme.muted }]}>
-                offline by design
+                Offline by design. No accounts. No cloud. No analytics. Sync
+                with other apps (such as PluralKit) is intentionally not
+                included.
               </Text>
             </View>
             <Pressable
@@ -2878,7 +4716,7 @@ function App() {
               style={styles.textButton}
             >
               <Text style={[styles.purpleText, { color: theme.purpleText }]}>
-                take the quick tour →
+                Take the quick tour →
               </Text>
             </Pressable>
             <Text style={[styles.privacyNote, { color: theme.muted }]}>
@@ -2889,28 +4727,114 @@ function App() {
         )}
       </ScrollView>
 
+      {frontOverview.ongoing.length > 0 && (
+        <View
+          style={[
+            styles.frontBar,
+            { backgroundColor: theme.surface, borderTopColor: theme.border },
+          ]}
+        >
+          <View style={styles.frontBarRow}>
+            <Text style={[styles.muted, { color: theme.muted }]}>
+              Fronting now
+            </Text>
+            {frontOverview.ongoing.map((entry) => (
+              <View key={entry.memberId} style={styles.frontBarChip}>
+                <Text style={[styles.formText, { color: theme.text }]}>
+                  {entry.member.name}
+                  {entry.memberId === getPrimaryFronterId(data) &&
+                  frontOverview.ongoing.length > 1
+                    ? ' · primary'
+                    : ''}
+                </Text>
+                <Pressable
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Stop ${entry.member.name} fronting`}
+                  onPress={() =>
+                    applyFrontingChange(
+                      removeFront(data, entry.memberId),
+                      `${entry.member.name} is no longer fronting.`,
+                    )
+                  }
+                >
+                  <Text
+                    style={[
+                      styles.purpleText,
+                      { color: theme.dangerText || '#df8d9f' },
+                    ]}
+                  >
+                    Stop
+                  </Text>
+                </Pressable>
+              </View>
+            ))}
+          </View>
+          {data.members.some(
+            (member) =>
+              !member.deletedAt && !data.frontingMemberIds.includes(member.id),
+          ) && (
+            <View style={styles.frontBarRow}>
+              <Text style={[styles.muted, { color: theme.muted }]}>
+                Switch to
+              </Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.frontBarChips}
+              >
+                {data.members
+                  .filter(
+                    (member) =>
+                      !member.deletedAt &&
+                      !data.frontingMemberIds.includes(member.id),
+                  )
+                  .map((member) => (
+                    <Pressable
+                      key={member.id}
+                      style={styles.chip}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Switch fronting to ${member.name}`}
+                      onPress={() => switchToFront(member.id)}
+                    >
+                      <Text style={[styles.formText, { color: theme.text }]}>
+                        {member.symbol} {member.name}
+                      </Text>
+                    </Pressable>
+                  ))}
+              </ScrollView>
+            </View>
+          )}
+        </View>
+      )}
+
       <View
         style={[
           styles.bottomNav,
           { backgroundColor: theme.background, borderTopColor: theme.border },
         ]}
       >
-        {tabs.map(([id, icon]) => (
+        {tabs.map(([id, icon, label]) => (
           <Pressable
             key={id}
             style={styles.tab}
             onPress={() => navigate(id)}
             accessibilityRole="tab"
-            accessibilityLabel={id}
+            accessibilityLabel={label}
             accessibilityState={{
               selected:
-                screen === id || (screen === 'member' && id === 'members'),
+                screen === id ||
+                (screen === 'member' && id === 'members') ||
+                (screen === 'journal-detail' && id === 'journal') ||
+                (screen === 'journal-detail' && id === 'journal'),
             }}
           >
             <Text
               style={[
                 styles.tabIcon,
-                screen === id || (screen === 'member' && id === 'members')
+                screen === id ||
+                (screen === 'member' && id === 'members') ||
+                (screen === 'journal-detail' && id === 'journal')
                   ? { color: theme.purpleText }
                   : { color: theme.muted },
               ]}
@@ -2920,17 +4844,21 @@ function App() {
             <Text
               style={[
                 styles.tabLabel,
-                screen === id || (screen === 'member' && id === 'members')
+                screen === id ||
+                (screen === 'member' && id === 'members') ||
+                (screen === 'journal-detail' && id === 'journal')
                   ? { color: theme.purpleText, fontWeight: '700' }
                   : { color: theme.muted },
               ]}
             >
-              {id}
+              {label}
             </Text>
             <View
               style={[
                 styles.tabIndicator,
-                screen === id || (screen === 'member' && id === 'members')
+                screen === id ||
+                (screen === 'member' && id === 'members') ||
+                (screen === 'journal-detail' && id === 'journal')
                   ? { backgroundColor: theme.purpleText }
                   : null,
               ]}
@@ -2945,6 +4873,9 @@ function App() {
         members={data.members}
         selectedMember={selectedMember}
         selectedMemberId={selectedMemberId}
+        journalMemberId={journalDefaultMemberId}
+        frontingMemberIds={data.frontingMemberIds}
+        allTags={allTags}
         initialJournal={
           editingJournalId
             ? (data.journals.find((j) => j.id === editingJournalId) ?? null)
@@ -2953,16 +4884,57 @@ function App() {
         onClose={() => {
           setModal(null);
           setEditingJournalId(null);
+          setJournalDefaultMemberId(null);
         }}
         onSaveJournal={saveJournal}
         onSaveMember={saveMember}
         onSaveProfile={saveProfile}
       />
+      <FrontModal
+        visible={Boolean(frontModal)}
+        mode={frontModal?.mode ?? 'live'}
+        members={data.members}
+        frontingMemberIds={data.frontingMemberIds}
+        selectedMemberId={selectedMemberId}
+        initialEntry={frontModal?.entry ?? null}
+        onClose={() => setFrontModal(null)}
+        onSave={saveFrontEntry}
+        onSplit={splitFrontEntryById}
+      />
+      <RecolorModal
+        visible={Boolean(recolorMemberId)}
+        member={
+          recolorMemberId ? (memberById.get(recolorMemberId) ?? null) : null
+        }
+        onClose={() => setRecolorMemberId(null)}
+        onApply={applyMemberColor}
+      />
+      {onboardingStep !== null && (
+        <OnboardingModal
+          step={onboardingStep}
+          members={data.members}
+          systemName={data.systemProfile.name}
+          onClose={() => setOnboardingStep(null)}
+          onNext={() =>
+            setOnboardingStep((current) =>
+              current === null || current >= 2 ? null : current + 1,
+            )
+          }
+          onSaveName={(name) => updateSystemProfile({ name })}
+          onAddMember={addMemberFromOnboarding}
+          onSetFronting={setFrontingFromOnboarding}
+        />
+      )}
       {tutorialStep !== null && (
         <TutorialModal
           step={tutorialStep}
           onNext={advanceTutorial}
           onSkip={finishTutorial}
+          onAddMember={() => {
+            finishTutorial();
+            navigate('members');
+            setModal('member');
+          }}
         />
       )}
     </View>
@@ -2987,10 +4959,16 @@ function SkeletonLoader() {
   );
 }
 
-function TutorialModal({ step, onNext, onSkip }) {
+function TutorialModal({ step, onNext, onSkip, onAddMember }) {
   const currentStep = tutorialSteps[step];
+  const reducedMotion = useReducedMotion();
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onSkip}>
+    <Modal
+      visible
+      transparent
+      animationType={reducedMotion ? 'none' : 'fade'}
+      onRequestClose={onSkip}
+    >
       <View style={styles.tutorialBackdrop}>
         <View style={styles.tutorialCard}>
           <View style={styles.tutorialProgress}>
@@ -3009,16 +4987,25 @@ function TutorialModal({ step, onNext, onSkip }) {
           </Text>
           <Text style={styles.tutorialTitle}>{currentStep.title}</Text>
           <Text style={styles.tutorialCopy}>{currentStep.text}</Text>
+          {step === 1 && onAddMember ? (
+            <ActionButton
+              style={styles.primaryButton}
+              onPress={onAddMember}
+              textColor="#fff"
+            >
+              Add your first member
+            </ActionButton>
+          ) : null}
           <View style={styles.tutorialActions}>
             <Pressable onPress={onSkip} style={styles.textButton}>
-              <Text style={styles.purpleText}>skip tour</Text>
+              <Text style={styles.purpleText}>Skip tour</Text>
             </Pressable>
             <ActionButton
               style={styles.primaryButton}
               onPress={onNext}
               textColor="#fff"
             >
-              {step === tutorialSteps.length - 1 ? 'finish' : 'next'}
+              {step === tutorialSteps.length - 1 ? 'Finish' : 'Next'}
             </ActionButton>
           </View>
         </View>
@@ -3027,11 +5014,127 @@ function TutorialModal({ step, onNext, onSkip }) {
   );
 }
 
-function LogCard({ log, member, onPress, detailed = false, theme = palette }) {
+async function pickAvatarImage() {
+  const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+  if (!permission.granted) {
+    throw new Error(
+      'Photo access was denied. Allow it in system Settings, or paste an image link instead.',
+    );
+  }
+  const result = await ImagePicker.launchImageLibraryAsync({
+    mediaTypes: ['images'],
+    allowsEditing: true,
+    aspect: [1, 1],
+    quality: 0.5,
+    base64: true,
+  });
+  if (result.canceled || !result.assets?.[0]?.base64) return null;
+  const asset = result.assets[0];
+  const mime = asset.mimeType || 'image/jpeg';
+  const dataUrl = `data:${mime};base64,${asset.base64}`;
+  if (dataUrl.length > MAX_AVATAR_DATA_LENGTH) {
+    throw new Error(
+      'That image is too large. Try a smaller or more compressed one.',
+    );
+  }
+  return dataUrl;
+}
+
+function renderMarkdownInline(segments, theme) {
+  return segments.map((segment, index) => {
+    const style = [
+      segment.bold && styles.markdownBold,
+      segment.italic && styles.markdownItalic,
+      segment.code && styles.markdownCode,
+      segment.href && styles.markdownLink,
+      segment.href && { color: theme.purpleText },
+    ];
+    return (
+      <Text
+        key={index}
+        style={style}
+        accessibilityRole={segment.href ? 'link' : undefined}
+        onPress={segment.href ? () => Linking.openURL(segment.href) : undefined}
+      >
+        {segment.text}
+      </Text>
+    );
+  });
+}
+
+function JournalMarkdown({ text, theme = palette }) {
+  const blocks = parseJournalMarkdown(text);
+  return (
+    <View>
+      {blocks.map((block, index) => {
+        if (block.type === 'heading') {
+          return (
+            <Text
+              key={index}
+              style={[
+                styles.markdownHeading,
+                block.level <= 2 && styles.markdownHeadingLarge,
+                { color: theme.text },
+              ]}
+            >
+              {renderMarkdownInline(block.segments, theme)}
+            </Text>
+          );
+        }
+        if (block.type === 'list') {
+          return (
+            <View key={index} style={styles.markdownList}>
+              {block.items.map((item, itemIndex) => (
+                <Text
+                  key={itemIndex}
+                  style={[styles.markdownListItem, { color: theme.muted }]}
+                >
+                  {'• '}
+                  {renderMarkdownInline(item, theme)}
+                </Text>
+              ))}
+            </View>
+          );
+        }
+        return (
+          <Text
+            key={index}
+            style={[styles.markdownParagraph, { color: theme.muted }]}
+          >
+            {renderMarkdownInline(block.segments, theme)}
+          </Text>
+        );
+      })}
+    </View>
+  );
+}
+
+function LogCard({
+  log,
+  member,
+  authors,
+  onPress,
+  onTagPress,
+  detailed = false,
+  theme = palette,
+}) {
   if (!member) return null;
+  const authorList = authors?.length ? authors : [member];
+  const heading =
+    log.title || authorList.map((author) => author.name).join(', ');
+  const preview = log.notes
+    ? log.notes
+        .replace(/\*\*/g, '')
+        .replace(/`/g, '')
+        .replace(/^#{1,6}\s+/gm, '')
+        .replace(/^[-*]\s+/gm, '')
+        .trim()
+    : '';
   return (
     <Pressable
       onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${heading}: ${preview || 'journal entry'}`}
       style={[styles.logCard, detailed && styles.logCardDetailed]}
     >
       <Avatar member={member} />
@@ -3042,18 +5145,35 @@ function LogCard({ log, member, onPress, detailed = false, theme = palette }) {
           </Text>
         )}
         <Text style={[styles.memberName, { color: theme.text }]}>
-          {member.name}
+          {heading}
         </Text>
+        {log.title ? (
+          <Text style={[styles.muted, { color: theme.muted }]}>
+            by {authorList.map((author) => author.name).join(', ')}
+          </Text>
+        ) : null}
         <Text
           numberOfLines={1}
           style={[styles.logNote, { color: theme.muted }]}
         >
-          {log.notes || 'fronted'}
+          {preview || '(no notes)'}
         </Text>
         {detailed && log.tags.length > 0 && (
-          <Text style={[styles.logTags, { color: theme.purpleText }]}>
-            {log.tags.map((tag) => `#${tag}`).join('  ')}
-          </Text>
+          <View style={styles.tagRowWrap}>
+            {log.tags.map((tag) => (
+              <Pressable
+                key={tag}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={`Filter journal by tag ${tag}`}
+                onPress={() => onTagPress?.(tag)}
+              >
+                <Text style={[styles.logTags, { color: theme.purpleText }]}>
+                  #{tag}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
         )}
       </View>
       {!detailed && (
@@ -3086,19 +5206,660 @@ function EmptyState({ title, message, action, onPress, theme = palette }) {
   );
 }
 
+function RecolorModal({ visible, member, onClose, onApply }) {
+  const reducedMotion = useReducedMotion();
+  const [hex, setHex] = useState('#895bfa');
+  useEffect(() => {
+    if (visible && member) setHex(member.color);
+  }, [visible, member]);
+  if (!member) return null;
+  const valid = /^#[0-9a-f]{6}$/i.test(hex.trim());
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType={reducedMotion ? 'none' : 'fade'}
+      onRequestClose={onClose}
+    >
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={styles.modalBackdrop}
+      >
+        <View style={styles.modalCard}>
+          <Header
+            title={`Color — ${member.name}`}
+            action={
+              <ActionButton
+                style={styles.closeButton}
+                accessibilityLabel="Close"
+                onPress={onClose}
+              >
+                ×
+              </ActionButton>
+            }
+          />
+          <ScrollView
+            contentContainerStyle={styles.modalBodyScroll}
+            keyboardShouldPersistTaps="handled"
+          >
+            <Text style={styles.formLabel}>Presets</Text>
+            <View style={styles.recolorSwatches}>
+              {profileColors.map((preset) => (
+                <Pressable
+                  key={preset}
+                  accessibilityRole="button"
+                  accessibilityState={{
+                    selected: member.color.toLowerCase() === preset,
+                  }}
+                  accessibilityLabel={`Use color ${preset}`}
+                  hitSlop={6}
+                  onPress={() => onApply(member, preset)}
+                  style={[
+                    styles.recolorSwatch,
+                    { backgroundColor: preset },
+                    member.color.toLowerCase() === preset &&
+                      styles.swatchSelected,
+                  ]}
+                />
+              ))}
+            </View>
+            <Text style={styles.formLabel}>Custom hex</Text>
+            <View style={styles.recolorCustomRow}>
+              <View
+                style={[
+                  styles.recolorPreview,
+                  { backgroundColor: valid ? hex : member.color },
+                ]}
+              />
+              <TextInput
+                value={hex}
+                onChangeText={setHex}
+                placeholder="#895bfa"
+                placeholderTextColor={palette.muted}
+                autoCapitalize="none"
+                maxLength={7}
+                accessibilityLabel={`Custom color hex for ${member.name}`}
+                style={[
+                  styles.formInput,
+                  styles.recolorHexInput,
+                  !valid && styles.inputInvalid,
+                ]}
+              />
+            </View>
+            {!valid && (
+              <Text style={styles.errorText}>Use the format #rrggbb</Text>
+            )}
+          </ScrollView>
+          <View style={styles.modalFooter}>
+            <ActionButton
+              style={[styles.primaryButton, !valid && styles.disabledButton]}
+              disabled={!valid}
+              accessibilityLabel={`Apply color to ${member.name}`}
+              onPress={() => onApply(member, hex.trim().toLowerCase())}
+            >
+              Apply color
+            </ActionButton>
+          </View>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
+function OnboardingModal({
+  step,
+  members,
+  systemName,
+  onClose,
+  onNext,
+  onSaveName,
+  onAddMember,
+  onSetFronting,
+}) {
+  const reducedMotion = useReducedMotion();
+  const [name, setName] = useState('');
+  const [memberName, setMemberName] = useState('');
+  const [memberRole, setMemberRole] = useState('');
+  const [frontingIds, setFrontingIds] = useState(() => new Set());
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    setError('');
+    if (step === 0) setName(systemName ?? '');
+    if (step === 1) {
+      setMemberName('');
+      setMemberRole('');
+    }
+    if (step === 2) setFrontingIds(new Set());
+  }, [step, systemName]);
+
+  const titles = [
+    'Name your system',
+    'Add your first member',
+    'Who is fronting?',
+  ];
+  const activeMembers = members.filter((member) => !member.deletedAt);
+
+  function toggleFronting(id) {
+    setFrontingIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  return (
+    <Modal
+      visible
+      transparent
+      animationType={reducedMotion ? 'none' : 'fade'}
+      onRequestClose={onClose}
+    >
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={styles.modalBackdrop}
+      >
+        <View style={styles.modalCard}>
+          <Header
+            title={titles[step] ?? 'Welcome'}
+            action={
+              <ActionButton
+                style={styles.closeButton}
+                accessibilityLabel="Skip onboarding"
+                onPress={onClose}
+              >
+                ×
+              </ActionButton>
+            }
+          />
+          <ScrollView
+            contentContainerStyle={styles.modalBodyScroll}
+            keyboardShouldPersistTaps="handled"
+          >
+            {step === 0 && (
+              <>
+                <Text style={[styles.muted, { color: palette.muted }]}>
+                  Give your system a name (optional). You can change everything
+                  later in Settings.
+                </Text>
+                <Text style={styles.formLabel}>System name</Text>
+                <TextInput
+                  value={name}
+                  onChangeText={setName}
+                  placeholder="e.g. The Aurora System"
+                  placeholderTextColor={palette.muted}
+                  style={styles.formInput}
+                  accessibilityLabel="System name"
+                />
+              </>
+            )}
+            {step === 1 && (
+              <>
+                <Text style={[styles.muted, { color: palette.muted }]}>
+                  Add the first member of your system. You can add more anytime.
+                </Text>
+                <Text style={styles.formLabel}>Name</Text>
+                <TextInput
+                  value={memberName}
+                  onChangeText={setMemberName}
+                  placeholder="member name"
+                  placeholderTextColor={palette.muted}
+                  style={styles.formInput}
+                  accessibilityLabel="First member name"
+                />
+                <Text style={styles.formLabel}>Role · optional</Text>
+                <TextInput
+                  value={memberRole}
+                  onChangeText={setMemberRole}
+                  placeholder="e.g. protector"
+                  placeholderTextColor={palette.muted}
+                  style={styles.formInput}
+                  accessibilityLabel="First member role"
+                />
+              </>
+            )}
+            {step === 2 && (
+              <>
+                <Text style={[styles.muted, { color: palette.muted }]}>
+                  Pick who is fronting right now — one or more. You can change
+                  this anytime.
+                </Text>
+                {activeMembers.length === 0 ? (
+                  <Text style={[styles.muted, { color: palette.muted }]}>
+                    Add a member first from the Members tab.
+                  </Text>
+                ) : (
+                  <View style={styles.memberChoices}>
+                    {activeMembers.map((member) => (
+                      <Pressable
+                        key={member.id}
+                        accessibilityRole="switch"
+                        accessibilityState={{
+                          checked: frontingIds.has(member.id),
+                        }}
+                        accessibilityLabel={`${member.name} fronting`}
+                        onPress={() => toggleFronting(member.id)}
+                        style={[
+                          styles.memberChoice,
+                          frontingIds.has(member.id) &&
+                            styles.memberChoiceSelected,
+                        ]}
+                      >
+                        <Text style={styles.formText}>
+                          {member.symbol} {member.name}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                )}
+              </>
+            )}
+            {error ? <Text style={styles.errorText}>{error}</Text> : null}
+          </ScrollView>
+          <View style={styles.modalFooter}>
+            <Pressable
+              style={styles.textButton}
+              accessibilityRole="button"
+              accessibilityLabel="Skip this step"
+              onPress={step === 2 ? onClose : onNext}
+            >
+              <Text style={[styles.purpleText, { color: palette.muted }]}>
+                Skip
+              </Text>
+            </Pressable>
+            <ActionButton
+              style={styles.primaryButton}
+              accessibilityLabel={
+                step === 0
+                  ? 'Continue'
+                  : step === 1
+                    ? 'Add member and continue'
+                    : 'Done setting up'
+              }
+              onPress={() => {
+                if (step === 0) {
+                  if (name.trim()) onSaveName(name.trim());
+                  onNext();
+                } else if (step === 1) {
+                  if (!memberName.trim()) {
+                    setError('Enter a name for this member.');
+                    return;
+                  }
+                  onAddMember(memberName.trim(), memberRole.trim());
+                  onNext();
+                } else {
+                  onSetFronting([...frontingIds]);
+                  onClose();
+                }
+              }}
+            >
+              {step === 0 ? 'Continue' : step === 1 ? 'Add member' : 'Done'}
+            </ActionButton>
+          </View>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
+function FrontModal({
+  visible,
+  mode: initialMode = 'live',
+  members,
+  frontingMemberIds = [],
+  selectedMemberId,
+  initialEntry,
+  onClose,
+  onSave,
+  onSplit,
+}) {
+  const reducedMotion = useReducedMotion();
+  const [mode, setMode] = useState(initialMode);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [startedAt, setStartedAt] = useState('');
+  const [endedAt, setEndedAt] = useState('');
+  const [note, setNote] = useState('');
+  const [tagsText, setTagsText] = useState('');
+  const [approximate, setApproximate] = useState(false);
+  const [splitAt, setSplitAt] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!visible) return;
+    setMode(initialMode);
+    setSelectedIds(
+      initialMode === 'edit'
+        ? [...(initialEntry?.memberIds ?? [])]
+        : initialMode === 'live'
+          ? [...frontingMemberIds]
+          : selectedMemberId
+            ? [selectedMemberId]
+            : [],
+    );
+    setStartedAt(toLocalInputValue(initialEntry?.startedAt));
+    setEndedAt(toLocalInputValue(initialEntry?.endedAt));
+    setNote(initialEntry?.note ?? '');
+    setTagsText((initialEntry?.tags ?? []).join(', '));
+    setApproximate(initialEntry?.approximate === true);
+    setSplitAt('');
+    setError('');
+  }, [visible, initialMode, initialEntry, frontingMemberIds, selectedMemberId]);
+
+  const activeMembers = members.filter((member) => !member.deletedAt);
+  const isEdit = initialMode === 'edit';
+  const title = isEdit
+    ? 'Edit front entry'
+    : mode === 'live'
+      ? 'Start fronting'
+      : 'Add past session';
+
+  function toggleMember(id) {
+    setSelectedIds((current) =>
+      current.includes(id)
+        ? current.filter((item) => item !== id)
+        : [...current, id],
+    );
+  }
+
+  function submit() {
+    setError('');
+    try {
+      if (selectedIds.length === 0) {
+        setError('Choose at least one member.');
+        return;
+      }
+      const startIso = startedAt ? fromLocalInputValue(startedAt) : undefined;
+      const endIso = endedAt ? fromLocalInputValue(endedAt) : '';
+      if (
+        (startedAt && Number.isNaN(Date.parse(startIso))) ||
+        (endedAt && Number.isNaN(Date.parse(endIso)))
+      ) {
+        setError('Enter times like 2026-01-15T09:30.');
+        return;
+      }
+      if (endIso && startIso && Date.parse(endIso) < Date.parse(startIso)) {
+        setError('End time must be after start time.');
+        return;
+      }
+      const meta = { note, tags: tagsText.split(','), approximate };
+      if (isEdit && initialEntry) {
+        onSave(
+          selectedIds,
+          startIso ?? initialEntry.startedAt,
+          endIso,
+          initialEntry.sessionIds[0],
+          meta,
+        );
+      } else if (mode === 'live') {
+        onSave(selectedIds, startIso, '', null, meta);
+      } else {
+        onSave(
+          selectedIds,
+          startIso,
+          endIso || new Date().toISOString(),
+          null,
+          meta,
+        );
+      }
+    } catch (submitError) {
+      setError(
+        submitError instanceof Error
+          ? submitError.message
+          : 'Could not save. Please try again.',
+      );
+    }
+  }
+
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType={reducedMotion ? 'none' : 'fade'}
+      onRequestClose={onClose}
+    >
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={styles.modalBackdrop}
+      >
+        <View style={styles.modalCard}>
+          <Header
+            title={title}
+            action={
+              <ActionButton
+                style={styles.closeButton}
+                accessibilityLabel="Close"
+                onPress={onClose}
+              >
+                ×
+              </ActionButton>
+            }
+          />
+          <ScrollView
+            contentContainerStyle={styles.modalBodyScroll}
+            keyboardShouldPersistTaps="handled"
+          >
+            {activeMembers.length === 0 ? (
+              <Text style={styles.muted}>
+                Add a member first, then you can log fronting.
+              </Text>
+            ) : (
+              <>
+                {!isEdit && (
+                  <>
+                    <Text style={styles.formLabel}>Session type</Text>
+                    <View style={styles.memberChoices}>
+                      {[
+                        ['live', 'Fronting now'],
+                        ['past', 'Past session'],
+                      ].map(([value, label]) => (
+                        <Pressable
+                          key={value}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: mode === value }}
+                          accessibilityLabel={label}
+                          onPress={() => setMode(value)}
+                          style={[
+                            styles.memberChoice,
+                            mode === value && styles.memberChoiceSelected,
+                          ]}
+                        >
+                          <Text style={styles.formText}>{label}</Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  </>
+                )}
+                <Text style={styles.formLabel}>Members</Text>
+                <Text style={[styles.muted, { color: palette.muted }]}>
+                  Choose one or more members.
+                </Text>
+                <View style={styles.memberChoices}>
+                  {activeMembers.map((member) => (
+                    <Pressable
+                      key={member.id}
+                      accessibilityRole="switch"
+                      accessibilityState={{
+                        checked: selectedIds.includes(member.id),
+                      }}
+                      accessibilityLabel={`${member.name} fronting`}
+                      onPress={() => toggleMember(member.id)}
+                      style={[
+                        styles.memberChoice,
+                        selectedIds.includes(member.id) &&
+                          styles.memberChoiceSelected,
+                      ]}
+                    >
+                      <Text style={styles.formText}>
+                        {member.symbol} {member.name}
+                        {frontingMemberIds.includes(member.id)
+                          ? ' (fronting)'
+                          : ''}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+                <Text style={styles.formLabel}>
+                  Started · local, e.g. 2026-01-15T09:30
+                </Text>
+                <TextInput
+                  value={startedAt}
+                  onChangeText={setStartedAt}
+                  placeholder="2026-01-15T09:30"
+                  placeholderTextColor={palette.muted}
+                  autoCapitalize="none"
+                  style={styles.formInput}
+                  accessibilityLabel="Session start date and time"
+                />
+                {mode === 'live' && !isEdit && !startedAt && (
+                  <Text style={[styles.muted, { color: palette.muted }]}>
+                    Leave empty to start now.
+                  </Text>
+                )}
+                {(mode === 'past' || isEdit) && (
+                  <>
+                    <Text style={styles.formLabel}>
+                      Ended · local, e.g. 2026-01-15T17:30
+                    </Text>
+                    <TextInput
+                      value={endedAt}
+                      onChangeText={setEndedAt}
+                      placeholder="2026-01-15T17:30"
+                      placeholderTextColor={palette.muted}
+                      autoCapitalize="none"
+                      style={styles.formInput}
+                      accessibilityLabel="Session end date and time"
+                    />
+                    <Text style={[styles.muted, { color: palette.muted }]}>
+                      {isEdit
+                        ? 'Leave empty if still fronting.'
+                        : 'Leave empty to end now.'}
+                    </Text>
+                  </>
+                )}
+                {(mode === 'past' || isEdit) && (
+                  <View style={styles.approximateRow}>
+                    <Text style={styles.formLabel}>Times are approximate</Text>
+                    <Switch
+                      value={approximate}
+                      onValueChange={setApproximate}
+                      trackColor={{
+                        false: '#4a465a',
+                        true: palette.accent,
+                      }}
+                      accessibilityLabel="Times are approximate"
+                    />
+                  </View>
+                )}
+                {isEdit && onSplit ? (
+                  <>
+                    <Text style={styles.formLabel}>Split this session at</Text>
+                    <TextInput
+                      value={splitAt}
+                      onChangeText={setSplitAt}
+                      placeholder="2026-01-15T09:30"
+                      placeholderTextColor={palette.muted}
+                      style={styles.formInput}
+                      accessibilityLabel="Split session at"
+                    />
+                    <Text style={[styles.muted, { color: palette.muted }]}>
+                      Ends this session at that time and starts a new one for
+                      the same member(s).
+                    </Text>
+                    <Pressable
+                      style={styles.chip}
+                      accessibilityRole="button"
+                      accessibilityLabel="Split session"
+                      disabled={!splitAt}
+                      onPress={() => {
+                        try {
+                          onSplit(
+                            initialEntry.id,
+                            splitAt ? fromLocalInputValue(splitAt) : undefined,
+                          );
+                        } catch (splitError) {
+                          setError(
+                            splitError instanceof Error
+                              ? splitError.message
+                              : 'Could not split session.',
+                          );
+                        }
+                      }}
+                    >
+                      <Text style={styles.formText}>Split session</Text>
+                    </Pressable>
+                  </>
+                ) : null}
+                <Text style={styles.formLabel}>Note · optional</Text>
+                <TextInput
+                  multiline
+                  value={note}
+                  onChangeText={setNote}
+                  maxLength={280}
+                  placeholder="Anything to remember about this session?"
+                  placeholderTextColor={palette.muted}
+                  style={[styles.formInput, styles.formTextarea]}
+                  accessibilityLabel="Session note"
+                />
+                <Text style={styles.formLabel}>
+                  Session tags · comma separated
+                </Text>
+                <TextInput
+                  value={tagsText}
+                  onChangeText={setTagsText}
+                  placeholder="e.g. school, outing"
+                  placeholderTextColor={palette.muted}
+                  style={styles.formInput}
+                  accessibilityLabel="Session tags"
+                />
+                {error ? <Text style={styles.errorText}>{error}</Text> : null}
+              </>
+            )}
+          </ScrollView>
+          <View style={styles.modalFooter}>
+            <ActionButton
+              style={styles.primaryButton}
+              accessibilityLabel={
+                isEdit
+                  ? 'Save changes'
+                  : mode === 'live'
+                    ? 'Start fronting'
+                    : 'Add past session'
+              }
+              onPress={submit}
+            >
+              {isEdit
+                ? 'Save changes'
+                : mode === 'live'
+                  ? 'Start fronting'
+                  : 'Add past session'}
+            </ActionButton>
+          </View>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
 function EntryModal({
   visible,
   type,
   members,
   selectedMember,
   selectedMemberId,
+  journalMemberId = null,
+  frontingMemberIds = [],
+  allTags = [],
   initialJournal,
   onClose,
   onSaveJournal,
   onSaveMember,
   onSaveProfile,
 }) {
-  const [memberId, setMemberId] = useState('');
+  const reducedMotion = useReducedMotion();
+  const [title, setTitle] = useState('');
+  const [authorIds, setAuthorIds] = useState([]);
+  const [authorQuery, setAuthorQuery] = useState('');
   const [notes, setNotes] = useState('');
   const [tags, setTags] = useState('');
   const [name, setName] = useState('');
@@ -3111,34 +5872,69 @@ function EntryModal({
   const [fields, setFields] = useState([]);
   const [pronouns, setPronouns] = useState('');
   const [birthday, setBirthday] = useState('');
-  const [linkedMemberIds, setLinkedMemberIds] = useState([]);
+  const [status, setStatus] = useState('');
+  const [mood, setMood] = useState('');
+  const [energy, setEnergy] = useState('');
+  const [avatarUrl, setAvatarUrl] = useState('');
   const [when, setWhen] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (!visible) return;
-    const journalMemberId = initialJournal?.memberId;
-    setMemberId(
-      journalMemberId && members.some((member) => member.id === journalMemberId)
-        ? journalMemberId
-        : selectedMemberId &&
-            members.some((member) => member.id === selectedMemberId)
-          ? selectedMemberId
-          : (members[0]?.id ?? ''),
-    );
+    const initialAuthors = (() => {
+      const existing = (initialJournal?.linkedMemberIds ?? []).filter((id) =>
+        members.some((member) => member.id === id),
+      );
+      if (existing.length > 0) return existing;
+      if (
+        initialJournal?.memberId &&
+        members.some((member) => member.id === initialJournal.memberId)
+      ) {
+        return [initialJournal.memberId];
+      }
+      if (
+        journalMemberId &&
+        members.some((member) => member.id === journalMemberId)
+      ) {
+        return [journalMemberId];
+      }
+      if (
+        frontingMemberIds.length === 1 &&
+        members.some((member) => member.id === frontingMemberIds[0])
+      ) {
+        return [frontingMemberIds[0]];
+      }
+      if (
+        selectedMemberId &&
+        members.some((member) => member.id === selectedMemberId)
+      ) {
+        return [selectedMemberId];
+      }
+      return [];
+    })();
+    setAuthorIds(initialAuthors);
+    setAuthorQuery('');
+    setTitle(initialJournal?.title ?? '');
     setNotes(initialJournal?.notes ?? '');
     setTags(initialJournal?.tags.join(', ') ?? '');
-    setLinkedMemberIds(initialJournal?.linkedMemberIds ?? []);
     setWhen(toLocalInputValue(initialJournal?.timestamp ?? undefined));
     setPronouns(selectedMember?.pronouns ?? '');
     setBirthday(selectedMember?.birthday ?? '');
+    setStatus(selectedMember?.status ?? '');
+    setMood(selectedMember?.mood ?? '');
+    setEnergy(selectedMember?.energy ?? '');
+    setAvatarUrl(selectedMember?.avatarUrl ?? '');
     setName(selectedMember?.name ?? '');
     setRole(selectedMember?.role ?? '');
     setColor(selectedMember?.color ?? '#895bfa');
     setSymbolColor(selectedMember?.symbolColor ?? '#895bfa');
     setLayout(selectedMember?.layout ?? 'centered');
-    setAppearance(selectedMember?.appearance ?? {});
+    setAppearance({
+      ...DEFAULT_APPEARANCE,
+      ...selectedMember?.appearance,
+    });
     setFields(selectedMember?.fields ?? []);
+    setHexErrors({});
     setError('');
   }, [
     visible,
@@ -3146,6 +5942,8 @@ function EntryModal({
     members,
     selectedMember,
     selectedMemberId,
+    journalMemberId,
+    frontingMemberIds,
     initialJournal,
   ]);
 
@@ -3175,6 +5973,26 @@ function EntryModal({
         hexValid(field.style?.color) && hexValid(field.style?.backgroundColor),
     );
 
+  const journalMembers = members.filter((member) => !member.deletedAt);
+  const authorCandidates = journalMembers.filter(
+    (member) =>
+      !authorIds.includes(member.id) &&
+      member.name.toLowerCase().includes(authorQuery.trim().toLowerCase()),
+  );
+
+  async function onAvatarFile() {
+    try {
+      const dataUrl = await pickAvatarImage();
+      if (dataUrl) setAvatarUrl(dataUrl);
+    } catch (pickerError) {
+      setError(
+        pickerError instanceof Error
+          ? pickerError.message
+          : 'Could not choose that image.',
+      );
+    }
+  }
+
   function addProfileField() {
     setFields((current) => [...current, createProfileField('New field')]);
     setError('');
@@ -3201,41 +6019,88 @@ function EntryModal({
     });
   }
 
+  function submit() {
+    setError('');
+    try {
+      if (isProfile && selectedMember) {
+        if (!profileFormValid) {
+          setError(
+            'Fix the highlighted colors (use the format #rrggbb) before saving.',
+          );
+          return;
+        }
+        onSaveProfile(selectedMember.id, {
+          name: name.trim(),
+          role: role.trim() || 'member',
+          pronouns: pronouns.trim(),
+          birthday: birthday.trim(),
+          status: status.trim(),
+          mood: mood.trim(),
+          energy: energy.trim(),
+          avatarUrl: avatarUrl.trim(),
+          color: color.toLowerCase(),
+          symbolColor: symbolColor.toLowerCase(),
+          layout,
+          appearance,
+          fields,
+        });
+      } else if (isJournal) {
+        if (authorIds.length === 0) {
+          setError('Choose at least one member.');
+          return;
+        }
+        onSaveJournal(authorIds, notes, tags, title, when);
+      } else {
+        onSaveMember(name, role);
+      }
+    } catch (submitError) {
+      setError(
+        submitError instanceof Error
+          ? submitError.message
+          : 'Could not save. Please try again.',
+      );
+    }
+  }
+
   return (
     <Modal
       visible={visible}
       transparent
-      animationType="fade"
+      animationType={reducedMotion ? 'none' : 'fade'}
       onRequestClose={onClose}
     >
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.modalBackdrop}
       >
-        <ScrollView
-          contentContainerStyle={styles.modalScroll}
-          keyboardShouldPersistTaps="handled"
-        >
-          <View style={styles.modalCard}>
-            <Header
-              title={
-                isJournal
-                  ? initialJournal
-                    ? 'edit journal'
-                    : 'new journal'
-                  : isProfile
-                    ? 'customize profile'
-                    : 'add member'
-              }
-              action={
-                <ActionButton style={styles.closeButton} onPress={onClose}>
-                  ×
-                </ActionButton>
-              }
-            />
+        <View style={styles.modalCard}>
+          <Header
+            title={
+              isJournal
+                ? initialJournal
+                  ? 'Edit journal'
+                  : 'New journal'
+                : isProfile
+                  ? 'Customize profile'
+                  : 'Add member'
+            }
+            action={
+              <ActionButton
+                style={styles.closeButton}
+                accessibilityLabel="Close"
+                onPress={onClose}
+              >
+                ×
+              </ActionButton>
+            }
+          />
+          <ScrollView
+            contentContainerStyle={styles.modalBodyScroll}
+            keyboardShouldPersistTaps="handled"
+          >
             {isProfile && selectedMember ? (
               <>
-                <Text style={styles.formLabel}>name</Text>
+                <Text style={styles.formLabel}>Name</Text>
                 <TextInput
                   value={name}
                   onChangeText={setName}
@@ -3247,7 +6112,7 @@ function EntryModal({
                   onChangeText={setRole}
                   style={styles.formInput}
                 />
-                <Text style={styles.formLabel}>pronouns · optional</Text>
+                <Text style={styles.formLabel}>Pronouns · optional</Text>
                 <TextInput
                   value={pronouns}
                   onChangeText={setPronouns}
@@ -3255,7 +6120,7 @@ function EntryModal({
                   placeholderTextColor={palette.muted}
                   style={styles.formInput}
                 />
-                <Text style={styles.formLabel}>birthday · optional</Text>
+                <Text style={styles.formLabel}>Birthday · optional</Text>
                 <TextInput
                   value={birthday}
                   onChangeText={setBirthday}
@@ -3263,7 +6128,75 @@ function EntryModal({
                   placeholderTextColor={palette.muted}
                   style={styles.formInput}
                 />
-                <Text style={styles.formLabel}>profile color · hex</Text>
+                <Text style={styles.formLabel}>Status · optional</Text>
+                <TextInput
+                  value={status}
+                  onChangeText={setStatus}
+                  maxLength={80}
+                  placeholder="e.g. resting, at work, overwhelmed"
+                  placeholderTextColor={palette.muted}
+                  style={styles.formInput}
+                  accessibilityLabel="Member status"
+                />
+                <Text style={styles.formLabel}>Mood · optional</Text>
+                <TextInput
+                  value={mood}
+                  onChangeText={setMood}
+                  maxLength={16}
+                  placeholder="Short mood word or emoji"
+                  placeholderTextColor={palette.muted}
+                  style={styles.formInput}
+                  accessibilityLabel="Member mood"
+                />
+                <Text style={styles.formLabel}>Energy · optional</Text>
+                <TextInput
+                  value={energy}
+                  onChangeText={setEnergy}
+                  maxLength={24}
+                  placeholder="e.g. low, steady, wired"
+                  placeholderTextColor={palette.muted}
+                  style={styles.formInput}
+                  accessibilityLabel="Member energy"
+                />
+                <Text style={styles.formLabel}>Avatar image</Text>
+                <View style={styles.avatarPickerRow}>
+                  <Avatar member={{ ...selectedMember, avatarUrl }} large />
+                  <View style={styles.avatarPickerActions}>
+                    <Pressable
+                      style={styles.chip}
+                      accessibilityRole="button"
+                      accessibilityLabel="Choose avatar image from photos"
+                      onPress={onAvatarFile}
+                    >
+                      <Text style={styles.formText}>Choose image…</Text>
+                    </Pressable>
+                    {avatarUrl ? (
+                      <Pressable
+                        style={styles.chip}
+                        accessibilityRole="button"
+                        accessibilityLabel="Remove avatar image"
+                        onPress={() => setAvatarUrl('')}
+                      >
+                        <Text style={styles.formText}>Remove image</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                </View>
+                <TextInput
+                  value={avatarUrl.startsWith('data:') ? '' : avatarUrl}
+                  onChangeText={setAvatarUrl}
+                  placeholder="Or paste an image link (https://…)"
+                  placeholderTextColor={palette.muted}
+                  autoCapitalize="none"
+                  maxLength={2048}
+                  style={styles.formInput}
+                  accessibilityLabel="Avatar image link"
+                />
+                <Text style={[styles.muted, { color: palette.muted }]}>
+                  Local images are stored on this device and work offline. Image
+                  links load from the network.
+                </Text>
+                <Text style={styles.formLabel}>Profile color · hex</Text>
                 <TextInput
                   value={color}
                   onChangeText={(value) => {
@@ -3278,11 +6211,12 @@ function EntryModal({
                   ]}
                   autoCapitalize="none"
                   maxLength={7}
+                  accessibilityLabel="Profile color hex"
                 />
                 {hexErrors.color ? (
                   <Text style={styles.errorText}>{hexErrors.color}</Text>
                 ) : null}
-                <Text style={styles.formLabel}>symbol color · hex</Text>
+                <Text style={styles.formLabel}>Symbol color · hex</Text>
                 <TextInput
                   value={symbolColor}
                   onChangeText={(value) => {
@@ -3297,19 +6231,20 @@ function EntryModal({
                   ]}
                   autoCapitalize="none"
                   maxLength={7}
+                  accessibilityLabel="Symbol color hex"
                 />
                 {hexErrors.symbolColor ? (
                   <Text style={styles.errorText}>{hexErrors.symbolColor}</Text>
                 ) : null}
-                <Text style={styles.formLabel}>profile appearance</Text>
+                <Text style={styles.formLabel}>Profile appearance</Text>
                 <View style={styles.profileAppearanceFields}>
                   {[
-                    ['backgroundColor', 'background'],
-                    ['surfaceColor', 'card background'],
-                    ['textColor', 'body text'],
-                    ['mutedColor', 'secondary text'],
-                    ['nameColor', 'name'],
-                    ['roleColor', 'role'],
+                    ['backgroundColor', 'Background'],
+                    ['surfaceColor', 'Card background'],
+                    ['textColor', 'Body text'],
+                    ['mutedColor', 'Secondary text'],
+                    ['nameColor', 'Name'],
+                    ['roleColor', 'Role'],
                   ].map(([key, label]) => (
                     <View key={key} style={styles.profileColorField}>
                       <Text style={styles.profileControlLabel}>{label}</Text>
@@ -3323,24 +6258,38 @@ function EntryModal({
                         }
                         autoCapitalize="none"
                         maxLength={7}
+                        accessibilityLabel={`${label} color hex`}
                         style={[
                           styles.formInput,
                           !appearanceColorValid(key) && styles.inputInvalid,
                         ]}
                       />
+                      {!appearanceColorValid(key) ? (
+                        <Text style={styles.errorText}>Use #rrggbb</Text>
+                      ) : null}
                     </View>
                   ))}
                 </View>
                 <View style={styles.profileAppearanceFields}>
                   {[
-                    ['avatarSize', 'avatar size', 48, 240, 8],
-                    ['nameSize', 'name size', 12, 48, 2],
-                    ['roleSize', 'role size', 8, 32, 1],
-                    ['spacing', 'section spacing', 0, 48, 2],
+                    ['avatarSize', 'Avatar size', 48, 240, 8],
+                    ['nameSize', 'Name size', 12, 48, 2],
+                    ['roleSize', 'Role size', 8, 32, 1],
+                    ['spacing', 'Section spacing', 0, 48, 2],
                   ].map(([key, label, min, max, step]) => (
                     <View key={key} style={styles.profileStepper}>
                       <Text style={styles.profileControlLabel}>{label}</Text>
-                      <View style={styles.stepperRow}>
+                      <View
+                        style={styles.stepperRow}
+                        accessibilityRole="adjustable"
+                        accessibilityLabel={label}
+                        accessibilityValue={{
+                          min,
+                          max,
+                          now: Number(appearance[key]) || 0,
+                          text: `${appearance[key]} pixels`,
+                        }}
+                      >
                         <Pressable
                           accessibilityLabel={`Decrease ${label}`}
                           onPress={() =>
@@ -3378,25 +6327,30 @@ function EntryModal({
                     </View>
                   ))}
                 </View>
-                <Text style={styles.formLabel}>layout</Text>
+                <Text style={styles.formLabel}>Layout</Text>
                 <View style={styles.profileLayoutChoices}>
                   {profileLayouts.map((option) => (
                     <Pressable
                       key={option}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: layout === option }}
+                      accessibilityLabel={`${option} layout`}
                       onPress={() => setLayout(option)}
                       style={[
                         styles.memberChoice,
                         layout === option && styles.memberChoiceSelected,
                       ]}
                     >
-                      <Text style={styles.formText}>{option}</Text>
+                      <Text style={styles.formText}>
+                        {option.charAt(0).toUpperCase() + option.slice(1)}
+                      </Text>
                     </Pressable>
                   ))}
                 </View>
                 <View style={styles.customFieldsHeading}>
-                  <Text style={styles.formLabel}>custom fields</Text>
+                  <Text style={styles.formLabel}>Custom fields</Text>
                   <Pressable onPress={addProfileField}>
-                    <Text style={styles.purpleText}>add field +</Text>
+                    <Text style={styles.purpleText}>Add field +</Text>
                   </Pressable>
                 </View>
                 {fields.map((field, index) => (
@@ -3447,8 +6401,8 @@ function EntryModal({
                     </View>
                     <View style={styles.profileAppearanceFields}>
                       {[
-                        ['color', 'text'],
-                        ['backgroundColor', 'background'],
+                        ['color', 'Text'],
+                        ['backgroundColor', 'Background'],
                       ].map(([key, label]) => (
                         <View key={key} style={styles.profileColorField}>
                           <Text style={styles.profileControlLabel}>
@@ -3466,19 +6420,37 @@ function EntryModal({
                             }
                             autoCapitalize="none"
                             maxLength={7}
-                            style={styles.formInput}
+                            accessibilityLabel={`${field.label} ${label} color hex`}
+                            style={[
+                              styles.formInput,
+                              !hexValid(field.style[key]) &&
+                                styles.inputInvalid,
+                            ]}
                           />
+                          {!hexValid(field.style[key]) ? (
+                            <Text style={styles.errorText}>Use #rrggbb</Text>
+                          ) : null}
                         </View>
                       ))}
                       {[
-                        ['fontSize', 'font size', 10, 48, 1],
-                        ['minHeight', 'height', 48, 500, 8],
+                        ['fontSize', 'Font size', 10, 48, 1],
+                        ['minHeight', 'Height', 48, 500, 8],
                       ].map(([key, label, min, max, step]) => (
                         <View key={key} style={styles.profileStepper}>
                           <Text style={styles.profileControlLabel}>
                             {label}
                           </Text>
-                          <View style={styles.stepperRow}>
+                          <View
+                            style={styles.stepperRow}
+                            accessibilityRole="adjustable"
+                            accessibilityLabel={`${field.label} ${label}`}
+                            accessibilityValue={{
+                              min,
+                              max,
+                              now: Number(field.style[key]) || 0,
+                              text: `${field.style[key]} pixels`,
+                            }}
+                          >
                             <Pressable
                               accessibilityLabel={`Decrease field ${label}`}
                               onPress={() =>
@@ -3524,6 +6496,11 @@ function EntryModal({
                       {['full', 'half'].map((width) => (
                         <Pressable
                           key={width}
+                          accessibilityRole="button"
+                          accessibilityState={{
+                            selected: field.style.width === width,
+                          }}
+                          accessibilityLabel={`${width} width`}
                           onPress={() =>
                             updateProfileField(field.id, {
                               style: { ...field.style, width },
@@ -3535,7 +6512,9 @@ function EntryModal({
                               styles.memberChoiceSelected,
                           ]}
                         >
-                          <Text style={styles.formText}>{width} width</Text>
+                          <Text style={styles.formText}>
+                            {width === 'full' ? 'Full' : 'Half'} width
+                          </Text>
                         </Pressable>
                       ))}
                     </View>
@@ -3552,108 +6531,154 @@ function EntryModal({
                       'Fix the highlighted colors (use the format #rrggbb) before saving.'}
                   </Text>
                 )}
-                <ActionButton
-                  style={[
-                    styles.primaryButton,
-                    !profileFormValid && styles.disabledButton,
-                  ]}
-                  onPress={() =>
-                    profileFormValid &&
-                    onSaveProfile(selectedMember.id, {
-                      name: name.trim(),
-                      role: role.trim() || 'member',
-                      pronouns: pronouns.trim(),
-                      birthday: birthday.trim(),
-                      color: color.toLowerCase(),
-                      symbolColor: symbolColor.toLowerCase(),
-                      layout,
-                      appearance,
-                      fields,
-                    })
-                  }
-                >
-                  save profile
-                </ActionButton>
               </>
             ) : isJournal ? (
               members.length === 0 ? (
                 <EmptyState
                   title="Add a member first"
                   message="Then you can write a journal entry."
-                  action="close"
+                  action="Close"
                   onPress={onClose}
                 />
               ) : (
                 <>
-                  <Text style={styles.formLabel}>which member?</Text>
-                  <View style={styles.memberChoices}>
-                    {members.map((member) => (
-                      <Pressable
-                        key={member.id}
-                        onPress={() => setMemberId(member.id)}
-                        style={[
-                          styles.memberChoice,
-                          member.id === memberId && styles.memberChoiceSelected,
-                        ]}
-                      >
-                        <Text style={styles.formText}>
-                          {member.symbol} {member.name}
-                        </Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                  <Text style={styles.formLabel}>
-                    linked members · optional
+                  <Text style={styles.formLabel}>Title · optional</Text>
+                  <TextInput
+                    value={title}
+                    onChangeText={setTitle}
+                    maxLength={120}
+                    placeholder="Give this entry a title"
+                    placeholderTextColor={palette.muted}
+                    style={styles.formInput}
+                    accessibilityLabel="Journal title"
+                  />
+                  <Text style={styles.formLabel}>Authors</Text>
+                  <Text style={[styles.muted, { color: palette.muted }]}>
+                    Choose one or more members.
                   </Text>
-                  <View style={styles.memberChoices}>
-                    {members
-                      .filter((member) => member.id !== memberId)
-                      .map((member) => (
+                  {authorIds.length > 0 && (
+                    <View style={styles.memberChoices}>
+                      {authorIds.map((id) => {
+                        const author = journalMembers.find(
+                          (member) => member.id === id,
+                        );
+                        if (!author) return null;
+                        return (
+                          <Pressable
+                            key={id}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Remove ${author.name} as an author`}
+                            onPress={() =>
+                              setAuthorIds((current) =>
+                                current.filter((authorId) => authorId !== id),
+                              )
+                            }
+                            style={[
+                              styles.memberChoice,
+                              styles.memberChoiceSelected,
+                            ]}
+                          >
+                            <Text style={styles.formText}>
+                              {author.symbol} {author.name} ×
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  )}
+                  <TextInput
+                    value={authorQuery}
+                    onChangeText={setAuthorQuery}
+                    placeholder={
+                      authorIds.length === 0
+                        ? 'Search members to add as authors…'
+                        : 'Add another author…'
+                    }
+                    placeholderTextColor={palette.muted}
+                    style={styles.formInput}
+                    accessibilityLabel="Search members to add as authors"
+                  />
+                  {authorQuery.trim() ? (
+                    <View style={styles.memberChoices}>
+                      {authorCandidates.map((member) => (
                         <Pressable
                           key={member.id}
-                          accessibilityRole="switch"
-                          accessibilityState={{
-                            checked: linkedMemberIds.includes(member.id),
+                          accessibilityRole="button"
+                          accessibilityLabel={`Add ${member.name} as an author`}
+                          onPress={() => {
+                            setAuthorIds((current) => [...current, member.id]);
+                            setAuthorQuery('');
                           }}
-                          accessibilityLabel={`Link ${member.name}`}
-                          onPress={() =>
-                            setLinkedMemberIds((current) =>
-                              current.includes(member.id)
-                                ? current.filter((id) => id !== member.id)
-                                : [...current, member.id],
-                            )
-                          }
-                          style={[
-                            styles.memberChoice,
-                            linkedMemberIds.includes(member.id) &&
-                              styles.memberChoiceSelected,
-                          ]}
+                          style={styles.memberChoice}
                         >
                           <Text style={styles.formText}>
                             {member.symbol} {member.name}
+                            {frontingMemberIds.includes(member.id)
+                              ? ' (fronting)'
+                              : ''}
                           </Text>
                         </Pressable>
                       ))}
-                  </View>
-                  <Text style={styles.formLabel}>entry</Text>
+                      {authorCandidates.length === 0 && (
+                        <Text style={styles.muted}>No matching members.</Text>
+                      )}
+                    </View>
+                  ) : null}
+                  <Text style={styles.formLabel}>Entry</Text>
+                  <Text style={[styles.muted, { color: palette.muted }]}>
+                    Markdown works: # headings, - lists, **bold**, *italic*,
+                    `code`, [links](https://…)
+                  </Text>
                   <TextInput
                     multiline
                     value={notes}
                     onChangeText={setNotes}
-                    placeholder="What would you like to remember?"
+                    placeholder="What would you like to remember? Markdown works too."
                     placeholderTextColor={palette.muted}
                     style={[styles.formInput, styles.formTextarea]}
                   />
-                  <Text style={styles.formLabel}>tags · comma separated</Text>
+                  <Text style={styles.formLabel}>Tags · comma separated</Text>
                   <TextInput
                     value={tags}
                     onChangeText={setTags}
                     placeholder="e.g. school, home"
                     placeholderTextColor={palette.muted}
                     style={styles.formInput}
+                    accessibilityLabel="Journal tags"
                   />
+                  {allTags.length > 0 && (
+                    <View style={styles.memberChoices}>
+                      {allTags
+                        .filter(
+                          ({ tag }) =>
+                            !tags
+                              .toLowerCase()
+                              .split(',')
+                              .map((item) => item.trim())
+                              .includes(tag.toLowerCase()),
+                        )
+                        .slice(0, 12)
+                        .map(({ tag }) => (
+                          <Pressable
+                            key={tag}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Add tag ${tag}`}
+                            onPress={() =>
+                              setTags((current) =>
+                                current.trim()
+                                  ? `${current.replace(/,?\s*$/, '')}, ${tag}`
+                                  : tag,
+                              )
+                            }
+                            style={styles.memberChoice}
+                          >
+                            <Text style={styles.formText}>#{tag}</Text>
+                          </Pressable>
+                        ))}
+                    </View>
+                  )}
                   <Text style={styles.formLabel}>
-                    date and time · local, e.g. 2026-01-15T09:30
+                    Date and time · local, e.g. 2026-01-15T09:30
                   </Text>
                   <TextInput
                     value={when}
@@ -3663,26 +6688,17 @@ function EntryModal({
                     autoCapitalize="none"
                     style={styles.formInput}
                   />
+                  {!initialJournal && (
+                    <Text style={[styles.muted, { color: palette.muted }]}>
+                      Leave empty to use the current date and time.
+                    </Text>
+                  )}
                   {error ? <Text style={styles.errorText}>{error}</Text> : null}
-                  <ActionButton
-                    style={styles.primaryButton}
-                    onPress={() =>
-                      onSaveJournal(
-                        memberId,
-                        notes,
-                        tags,
-                        linkedMemberIds,
-                        when,
-                      )
-                    }
-                  >
-                    {initialJournal ? 'save journal' : 'save journal'}
-                  </ActionButton>
                 </>
               )
             ) : (
               <>
-                <Text style={styles.formLabel}>name</Text>
+                <Text style={styles.formLabel}>Name</Text>
                 <TextInput
                   autoFocus
                   value={name}
@@ -3691,7 +6707,7 @@ function EntryModal({
                   placeholderTextColor={palette.muted}
                   style={styles.formInput}
                 />
-                <Text style={styles.formLabel}>role · optional</Text>
+                <Text style={styles.formLabel}>Role · optional</Text>
                 <TextInput
                   value={role}
                   onChangeText={setRole}
@@ -3699,19 +6715,89 @@ function EntryModal({
                   placeholderTextColor={palette.muted}
                   style={styles.formInput}
                 />
-                <ActionButton
-                  style={styles.primaryButton}
-                  onPress={() => onSaveMember(name, role)}
-                >
-                  add to system
-                </ActionButton>
               </>
             )}
-          </View>
-        </ScrollView>
+          </ScrollView>
+          {!(isJournal && members.length === 0) ? (
+            <View style={styles.modalFooter}>
+              {error && !isProfile && !isJournal ? (
+                <Text style={styles.errorText}>{error}</Text>
+              ) : null}
+              <ActionButton
+                style={[
+                  styles.primaryButton,
+                  isProfile && !profileFormValid && styles.disabledButton,
+                ]}
+                disabled={isProfile && !profileFormValid}
+                accessibilityLabel={
+                  isProfile
+                    ? 'Save profile'
+                    : isJournal
+                      ? 'Save journal'
+                      : 'Add to system'
+                }
+                onPress={submit}
+              >
+                {isProfile
+                  ? 'Save profile'
+                  : isJournal
+                    ? 'Save journal'
+                    : 'Add to system'}
+              </ActionButton>
+            </View>
+          ) : null}
+        </View>
       </KeyboardAvoidingView>
     </Modal>
   );
+}
+
+function fontFamilyForChoice(choice) {
+  const value = String(choice ?? '');
+  if (value.includes('Courier')) return 'Courier New';
+  if (value.includes('Georgia')) return 'Georgia';
+  if (value.includes('Arial')) return 'Arial';
+  return undefined;
+}
+
+function useReducedMotion() {
+  const [reducedMotion, setReducedMotion] = useState(false);
+  useEffect(() => {
+    let active = true;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((value) => {
+        if (active) setReducedMotion(value === true);
+      })
+      .catch(() => {});
+    const subscription = AccessibilityInfo.addEventListener?.(
+      'reduceMotionChanged',
+      (value) => setReducedMotion(value === true),
+    );
+    return () => {
+      active = false;
+      subscription?.remove?.();
+    };
+  }, []);
+  return reducedMotion;
+}
+
+function groupEntriesByDay(entries) {
+  const groups = [];
+  const byKey = new Map();
+  for (const entry of entries) {
+    const key = localDayKey(entry.startedAt);
+    if (!byKey.has(key)) {
+      const group = { key, entries: [] };
+      byKey.set(key, group);
+      groups.push(group);
+    }
+    byKey.get(key).entries.push(entry);
+  }
+  return groups;
+}
+
+function dayGroupLabel(key) {
+  return key ? formatDate(`${key}T12:00:00`) : 'Unknown date';
 }
 
 function formatTime(value) {
@@ -3728,637 +6814,6 @@ function formatDate(value) {
   });
 }
 
-const styles = StyleSheet.create({
-  app: { flex: 1, backgroundColor: palette.background },
-  centered: {
-    flex: 1,
-    gap: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 28,
-    backgroundColor: palette.background,
-  },
-  skeletonScreen: {
-    flex: 1,
-    gap: 12,
-    paddingHorizontal: 19,
-    paddingTop: Platform.OS === 'android' ? 45 : 55,
-    backgroundColor: palette.background,
-  },
-  skeletonBlock: {
-    borderRadius: 14,
-    backgroundColor: '#211e31',
-  },
-  skeletonTitle: { width: '54%', height: 31, marginBottom: 8 },
-  skeletonOverview: { height: 104, marginBottom: 7, borderRadius: 18 },
-  skeletonActions: { flexDirection: 'row', gap: 8, marginBottom: 10 },
-  skeletonAction: { flex: 1, height: 78 },
-  skeletonRow: { height: 68, borderRadius: 17 },
-  content: {
-    paddingHorizontal: 19,
-    paddingTop: Platform.OS === 'android' ? 18 : 12,
-    paddingBottom: 30,
-  },
-  header: {
-    minHeight: 50,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 15,
-  },
-  headerTitle: {
-    color: palette.text,
-    fontSize: 25,
-    fontWeight: '500',
-    letterSpacing: -0.5,
-    lineHeight: 27,
-  },
-  headerStar: { color: palette.purpleText, fontSize: 27 },
-  brandTitle: {
-    color: palette.text,
-    fontSize: 34,
-    fontWeight: '400',
-    letterSpacing: -1,
-  },
-  muted: { color: palette.muted, fontSize: 11 },
-  purpleText: { color: palette.purpleText, fontSize: 11 },
-  welcome: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 28,
-    backgroundColor: palette.background,
-  },
-  welcomeStar: {
-    marginBottom: 17,
-    color: '#b59dff',
-    fontSize: 86,
-    textShadowColor: '#805bea',
-    textShadowRadius: 28,
-  },
-  welcomeRule: {
-    width: 170,
-    height: 1,
-    marginTop: 27,
-    marginBottom: 13,
-    backgroundColor: '#514273',
-  },
-  welcomeCaption: { color: palette.muted, fontSize: 10 },
-  welcomeButton: { width: '88%', marginTop: 45 },
-  textButton: { marginTop: 14, padding: 8 },
-  button: {
-    minHeight: 42,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    borderRadius: 14,
-    backgroundColor: palette.surfaceRaised,
-  },
-  buttonText: { color: '#d8d1eb', fontSize: 11, textAlign: 'center' },
-  pressed: { opacity: 0.75 },
-  primaryButton: {
-    marginTop: 14,
-    borderRadius: 999,
-    backgroundColor: palette.accent,
-  },
-  overviewCard: {
-    minHeight: 150,
-    flexDirection: 'column',
-    alignItems: 'flex-start',
-    gap: 12,
-    overflow: 'hidden',
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-    marginBottom: 20,
-    borderColor: palette.border,
-    borderWidth: 1,
-    borderRadius: 20,
-    backgroundColor: palette.surface,
-  },
-  overviewText: { flex: 1 },
-  overviewCount: { color: palette.text, fontSize: 21, marginBottom: 2 },
-  chart: { color: palette.accent, fontSize: 37, opacity: 0.8 },
-  frontActivity: {
-    marginTop: 8,
-    borderTopWidth: 1,
-    borderTopColor: palette.border,
-    paddingTop: 10,
-    width: '100%',
-  },
-  frontActivityHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  frontActivityRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 7,
-    borderBottomWidth: 1,
-    borderBottomColor: palette.border,
-    width: '100%',
-  },
-  frontActivityName: {
-    fontSize: 13,
-    fontWeight: '500',
-    flex: 1,
-  },
-  frontActivityCopy: {
-    flex: 1,
-    gap: 2,
-  },
-  fronterPickerWrap: {
-    width: '100%',
-    marginBottom: 8,
-  },
-  fronterChips: {
-    gap: 8,
-    paddingRight: 4,
-  },
-  fronterChip: {
-    minWidth: 48,
-    minHeight: 48,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    borderRadius: 24,
-    borderWidth: 2,
-    backgroundColor: 'rgba(24, 22, 38, 0.3)',
-  },
-  fronterChipActive: {
-    backgroundColor: 'rgba(174, 142, 255, 0.15)',
-    borderWidth: 3,
-  },
-  chipSymbol: {
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  chipName: {
-    fontSize: 12,
-    fontWeight: '500',
-    maxWidth: 120,
-  },
-  chipNameActive: {
-    fontWeight: '700',
-  },
-  chipActiveMark: {
-    color: '#1d7a4c',
-    fontSize: 9,
-    fontWeight: '600',
-  },
-  quickActions: { flexDirection: 'row', gap: 10 },
-  quickAction: {
-    flex: 1,
-    minHeight: 88,
-    gap: 6,
-    paddingHorizontal: 4,
-    borderColor: palette.border,
-    borderWidth: 1,
-    backgroundColor: palette.surface,
-  },
-  actionIcon: { color: '#ad98f0', fontSize: 21 },
-  stack: { gap: 9 },
-  logCard: {
-    minHeight: 67,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 11,
-    paddingVertical: 9,
-    borderColor: palette.border,
-    borderWidth: 1,
-    borderRadius: 16,
-    backgroundColor: palette.surface,
-  },
-  logCardDetailed: { minHeight: 89, alignItems: 'flex-start' },
-  journalDetailCard: {
-    padding: 16,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: palette.border,
-    backgroundColor: palette.surface,
-    marginHorizontal: 16,
-    marginBottom: 12,
-  },
-  timelineEntry: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: palette.border,
-  },
-  timelineDuration: {
-    fontSize: 11,
-    fontWeight: '500',
-    color: '#b29aff',
-  },
-  logCopy: { flex: 1, gap: 3 },
-  memberName: { color: '#e8e3f7', fontSize: 12, fontWeight: '500' },
-  logNote: { color: '#928ca7', fontSize: 10 },
-  logDate: { color: '#837d9a', fontSize: 9 },
-  logTags: { color: '#ad98f0', fontSize: 9 },
-  logTime: { color: '#89839e', fontSize: 9 },
-  chevron: { color: '#a08dd9', fontSize: 20 },
-  memberRole: { color: '#9a94af', fontSize: 10 },
-  lastActive: { color: '#817b96', fontSize: 9 },
-  search: {
-    minHeight: 43,
-    marginBottom: 13,
-    paddingHorizontal: 13,
-    borderColor: palette.border,
-    borderWidth: 1,
-    borderRadius: 14,
-    backgroundColor: palette.surface,
-    color: palette.text,
-    fontSize: 12,
-  },
-  memberRow: {
-    minHeight: 71,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 11,
-    padding: 10,
-    borderColor: palette.border,
-    borderWidth: 1,
-    borderRadius: 16,
-    backgroundColor: palette.surface,
-  },
-  memberCopy: { flex: 1, gap: 3 },
-  addButton: {
-    width: 39,
-    height: 39,
-    minHeight: 39,
-    borderRadius: 22,
-    color: palette.purpleText,
-    fontSize: 22,
-    backgroundColor: 'rgba(137,91,250,0.2)',
-  },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginHorizontal: 16,
-    marginBottom: 12,
-    gap: 10,
-  },
-  profileSpace: {
-    width: '100%',
-    gap: 16,
-    padding: 16,
-    borderWidth: 1,
-    borderRadius: 22,
-  },
-  profileHero: { alignItems: 'center', paddingVertical: 8 },
-  profileHeroBanner: {
-    minHeight: 200,
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderRadius: 20,
-  },
-  profileHeroCompact: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 14,
-  },
-  profileHeroCanvas: {
-    minHeight: 180,
-    flexDirection: 'row',
-    justifyContent: 'flex-start',
-    gap: 18,
-    padding: 16,
-    borderWidth: 1,
-    borderRadius: 16,
-  },
-  profileIdentity: { alignItems: 'center' },
-  profileIdentityCompact: { alignItems: 'flex-start' },
-  profileNameCompact: { marginTop: 0 },
-  profileFields: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  profileFieldHalf: { width: '48%', minWidth: '48%', flexGrow: 0 },
-  profileField: {
-    minWidth: '46%',
-    flexGrow: 1,
-    gap: 5,
-    padding: 11,
-    borderWidth: 1,
-    borderRadius: 13,
-  },
-  profileName: {
-    marginTop: 12,
-    marginBottom: 3,
-    color: palette.text,
-    fontSize: 21,
-  },
-  statusCard: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    padding: 15,
-    borderColor: palette.border,
-    borderWidth: 1,
-    borderRadius: 16,
-    backgroundColor: palette.surface,
-  },
-  statusValue: { marginTop: 7, color: '#d7d1eb', fontSize: 11 },
-  notesInput: {
-    minHeight: 95,
-    padding: 13,
-    borderColor: palette.border,
-    borderWidth: 1,
-    borderRadius: 14,
-    color: palette.text,
-    fontSize: 12,
-    textAlignVertical: 'top',
-  },
-  profileActions: { flexDirection: 'row', gap: 9 },
-  pillAction: { flex: 1, borderWidth: 1, borderColor: palette.border },
-  filters: { flexDirection: 'row', gap: 7, marginBottom: 13 },
-  filterButton: {
-    flex: 1,
-    minHeight: 34,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderRadius: 18,
-    backgroundColor: palette.surface,
-  },
-  filterText: { color: '#e5e0f2', fontSize: 10, textTransform: 'lowercase' },
-  settingsCard: {
-    overflow: 'hidden',
-    marginBottom: 8,
-    borderColor: palette.border,
-    borderWidth: 1,
-    borderRadius: 15,
-    backgroundColor: palette.surface,
-  },
-  settingsRow: {
-    minHeight: 51,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 13,
-    borderBottomColor: 'rgba(183,162,255,0.08)',
-    borderBottomWidth: 1,
-  },
-  settingText: { color: '#d7d1e9', fontSize: 11 },
-  swatches: { flexDirection: 'row', gap: 8 },
-  swatch: { width: 17, height: 17, borderRadius: 9 },
-  swatchSelected: { borderWidth: 2, borderColor: '#fff' },
-  settingAction: {
-    minHeight: 43,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderBottomColor: 'rgba(183,162,255,0.08)',
-    borderBottomWidth: 1,
-  },
-  dangerText: { color: '#df8d9f', fontSize: 11 },
-  aboutCard: {
-    minHeight: 45,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 13,
-  },
-  privacyNote: {
-    marginTop: 7,
-    color: palette.muted,
-    fontSize: 9,
-    lineHeight: 14,
-  },
-  bottomNav: {
-    minHeight: 62,
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    paddingTop: 8,
-    paddingBottom: Platform.OS === 'ios' ? 20 : 8,
-    borderTopColor: palette.border,
-    borderTopWidth: 1,
-    backgroundColor: palette.background,
-  },
-  tab: { minWidth: 58, minHeight: 48, alignItems: 'center', gap: 2 },
-  tabIndicator: { width: 22, height: 3, borderRadius: 2, marginTop: 1 },
-  tabIcon: { color: '#857f9d', fontSize: 19 },
-  tabLabel: { color: '#817b96', fontSize: 9, textTransform: 'lowercase' },
-  tabActive: { color: '#b29aff' },
-  emptyState: { alignItems: 'center', padding: 30, gap: 8 },
-  emptyStar: { color: '#aa95f0', fontSize: 28 },
-  notice: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 13,
-    paddingVertical: 10,
-    backgroundColor: '#211a37',
-  },
-  noticeText: { flex: 1, color: '#ded5ff', fontSize: 10 },
-  noticeClose: { color: '#c3b6ed', fontSize: 19 },
-  modalBackdrop: {
-    flex: 1,
-    justifyContent: 'center',
-    backgroundColor: 'rgba(4,4,10,0.8)',
-  },
-  modalScroll: { flexGrow: 1, justifyContent: 'center', padding: 18 },
-  modalCard: {
-    padding: 19,
-    borderColor: palette.border,
-    borderWidth: 1,
-    borderRadius: 20,
-    backgroundColor: '#151322',
-  },
-  closeButton: {
-    width: 34,
-    height: 34,
-    minHeight: 34,
-    backgroundColor: 'transparent',
-    fontSize: 21,
-  },
-  formLabel: { marginTop: 11, marginBottom: 7, color: '#b8b2cd', fontSize: 11 },
-  formText: { color: '#d9d3e9', fontSize: 11 },
-  formInput: {
-    minHeight: 42,
-    paddingHorizontal: 12,
-    borderColor: palette.border,
-    borderWidth: 1,
-    borderRadius: 12,
-    backgroundColor: '#0c0b15',
-    color: palette.text,
-    fontSize: 12,
-  },
-  formTextarea: { minHeight: 85, paddingTop: 11, textAlignVertical: 'top' },
-  inputInvalid: { borderColor: '#e394a8', borderWidth: 2 },
-  disabledButton: { opacity: 0.45 },
-  memberChoices: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
-  memberChoice: {
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderColor: palette.border,
-    borderWidth: 1,
-    borderRadius: 18,
-    backgroundColor: palette.surface,
-  },
-  memberChoiceSelected: {
-    borderColor: palette.accent,
-    backgroundColor: '#2a2142',
-  },
-  profileLayoutChoices: { flexDirection: 'row', gap: 6 },
-  customFieldsHeading: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  customFieldCard: {
-    gap: 8,
-    padding: 10,
-    borderWidth: 1,
-    borderColor: palette.border,
-    borderRadius: 13,
-    backgroundColor: palette.surfaceRaised,
-  },
-  customFieldRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  customFieldLabel: { flex: 0.8 },
-  customFieldValue: { flex: 1.2 },
-  removeField: { color: '#e394a8', fontSize: 23, paddingHorizontal: 5 },
-  profileAppearanceFields: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 9,
-  },
-  profileColorField: { flex: 1, minWidth: '30%', gap: 5 },
-  profileControlLabel: { color: palette.muted, fontSize: 10 },
-  profileStepper: { flex: 1, minWidth: '43%', gap: 5 },
-  stepperRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  stepperButton: {
-    width: 30,
-    height: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 8,
-    backgroundColor: 'rgba(137,91,250,0.2)',
-  },
-  stepperValue: {
-    flex: 1,
-    color: palette.text,
-    fontSize: 10,
-    textAlign: 'center',
-  },
-  fieldWidthChoices: { flexDirection: 'row', gap: 8 },
-  recoveryButton: { width: '80%', backgroundColor: palette.accent },
-  tutorialBackdrop: {
-    flex: 1,
-    justifyContent: 'center',
-    padding: 22,
-    backgroundColor: 'rgba(4,4,10,0.8)',
-  },
-  tutorialCard: {
-    gap: 13,
-    padding: 20,
-    borderColor: palette.border,
-    borderWidth: 1,
-    borderRadius: 20,
-    backgroundColor: '#151322',
-  },
-  tutorialProgress: { flexDirection: 'row', gap: 6 },
-  tutorialSegment: {
-    height: 3,
-    flex: 1,
-    borderRadius: 2,
-    backgroundColor: 'rgba(183,162,255,0.16)',
-  },
-  tutorialSegmentActive: { backgroundColor: palette.accent },
-  tutorialTitle: { color: palette.text, fontSize: 21, fontWeight: '500' },
-  tutorialCopy: { color: '#a7a1bb', fontSize: 12, lineHeight: 19 },
-  tutorialActions: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  errorText: { color: '#f1a0b0', fontSize: 12 },
-  headerActionRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  chipRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 8,
-    marginVertical: 8,
-  },
-  chip: {
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-    borderColor: palette.border,
-    borderWidth: 1,
-    borderRadius: 999,
-  },
-  chipActive: { backgroundColor: 'rgba(137, 91, 250, 0.22)' },
-  bulkBar: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 12,
-    padding: 12,
-    marginVertical: 8,
-    borderColor: palette.border,
-    borderWidth: 1,
-    borderRadius: 14,
-  },
-  bulkTagInput: { minWidth: 110, fontSize: 12 },
-  duplicateBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    padding: 12,
-    marginVertical: 8,
-    borderColor: 'rgba(209, 138, 85, 0.4)',
-    borderWidth: 1,
-    borderRadius: 14,
-  },
-  journalRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  loadMore: { alignItems: 'center', paddingVertical: 12 },
-  tagManager: { gap: 6, marginVertical: 8 },
-  statsCard: { gap: 6, padding: 14, borderRadius: 16 },
-  recoveryRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    padding: 13,
-  },
-  settingsForm: { gap: 12, padding: 13 },
-  systemAvatar: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    borderColor: palette.accent,
-    borderWidth: 2,
-  },
-  systemAvatarLarge: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    borderColor: palette.accent,
-    borderWidth: 2,
-  },
-  frontingBadge: {
-    color: '#48c991',
-    backgroundColor: 'rgba(72, 201, 145, 0.15)',
-    fontSize: 9,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 999,
-    overflow: 'hidden',
-  },
-  pinnedStar: { color: '#e8c96a', fontSize: 19, paddingHorizontal: 4 },
-  checkInBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    padding: 14,
-    marginBottom: 14,
-    borderColor: palette.border,
-    borderWidth: 1,
-    borderRadius: 16,
-  },
-});
+let styles = buildStyles(palette, palette.accent, 1, undefined);
 
 export default App;

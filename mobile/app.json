@@ -4,14 +4,31 @@
     "slug": "stellarlink",
     "version": "1.0.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "dark",
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Stellarlink to access your photos so you can choose a member or system avatar."
+        }
+      ]
+    ],
+    "icon": "../assets/icon.png",
+    "userInterfaceStyle": "automatic",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.stellarlink.app",
+      "icon": "../assets/icon.png"
     },
     "android": {
+      "package": "com.stellarlink.app",
       "adaptiveIcon": {
+        "foregroundImage": "../assets/adaptive-icon.png",
         "backgroundColor": "#090812"
       }
+    },
+    "splash": {
+      "image": "../assets/icon-512.png",
+      "backgroundColor": "#090812"
     }
   }
 }
