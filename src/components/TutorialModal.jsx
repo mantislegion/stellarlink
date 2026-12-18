@@ -1,25 +1,25 @@
-import { useModalDialog } from './ConfirmDialog.jsx';
+import { useModalDialog } from "./ConfirmDialog.jsx";
 
 export const tutorialSteps = [
   {
-    title: 'Your home',
-    text: 'Start here for a quick overview of who is fronting, a shortcut bar, and your latest journal entries.',
+    title: "Your home",
+    text: "Start here for a quick overview of who is fronting, a shortcut bar, and your latest journal entries.",
   },
   {
-    title: 'Members',
-    text: 'Create members, personalize their profiles, and add your own fields.',
+    title: "Members",
+    text: "Create members, personalize their profiles, and add your own fields.",
   },
   {
-    title: 'Front timeline',
-    text: 'See every fronting session grouped by day. Start fronting from the top bar, or add a past session by hand.',
+    title: "Front timeline",
+    text: "See every fronting session grouped by day. Start fronting from the top bar, or add a past session by hand.",
   },
   {
-    title: 'Journal',
-    text: 'Write and filter journal entries. Your records stay on this device.',
+    title: "Journal",
+    text: "Write and filter journal entries. Your records stay on this device.",
   },
   {
-    title: 'Settings',
-    text: 'Choose an appearance, manage backups, or replay this tour at any time. Press ? in the app for keyboard shortcuts.',
+    title: "Settings",
+    text: "Choose an appearance, manage backups, or replay this tour at any time. Press ? in the app for keyboard shortcuts.",
   },
 ];
 
@@ -42,10 +42,7 @@ export function TutorialModal({ step, onBack, onNext, onSkip }) {
       >
         <div className="tutorial-progress">
           {tutorialSteps.map((item, index) => (
-            <span
-              key={item.title}
-              className={index <= step ? 'complete' : ''}
-            />
+            <span key={item.title} className={index <= step ? "complete" : ""} />
           ))}
         </div>
         <small>
@@ -64,7 +61,7 @@ export function TutorialModal({ step, onBack, onNext, onSkip }) {
               </button>
             )}
             <button type="button" className="primary-button" onClick={onNext}>
-              {step === tutorialSteps.length - 1 ? 'Finish' : 'Next'}
+              {step === tutorialSteps.length - 1 ? "Finish" : "Next"}
             </button>
           </div>
         </div>

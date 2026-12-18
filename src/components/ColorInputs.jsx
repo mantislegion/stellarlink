@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState } from "react";
 
 export function HexColorInput({ label, value, onChange }) {
   const [hex, setHex] = useState(value);
@@ -27,8 +27,7 @@ export function HexColorInput({ label, value, onChange }) {
       />
       {!valid && (
         <small className="hex-error" id={`hex-error-${label}`} role="alert">
-          Not a valid hex color. Use the format #rrggbb — your last valid color
-          is still applied.
+          Not a valid hex color. Use the format #rrggbb — your last valid color is still applied.
         </small>
       )}
     </div>

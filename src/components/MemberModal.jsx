@@ -1,12 +1,12 @@
-import { useState } from 'react';
-import { useModalDialog } from './ConfirmDialog.jsx';
-import { Icon } from './Icon.jsx';
+import { useState } from "react";
+import { useModalDialog } from "./ConfirmDialog.jsx";
+import { Icon } from "./Icon.jsx";
 
-export function MemberModal({ onClose, onSave, memberTerm = 'member' }) {
-  const [name, setName] = useState('');
-  const [role, setRole] = useState('');
-  const [error, setError] = useState('');
-  const dirty = name.trim() !== '' || role.trim() !== '';
+export function MemberModal({ onClose, onSave, memberTerm = "member" }) {
+  const [name, setName] = useState("");
+  const [role, setRole] = useState("");
+  const [error, setError] = useState("");
+  const dirty = name.trim() !== "" || role.trim() !== "";
   const { cardRef, requestClose } = useModalDialog(onClose, dirty);
 
   function submit(event) {

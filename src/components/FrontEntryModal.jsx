@@ -1,14 +1,14 @@
-import { useState } from 'react';
-import { fromLocalInputValue, toLocalInputValue } from '../domain.js';
-import { Avatar } from './Avatar.jsx';
-import { useModalDialog } from './ConfirmDialog.jsx';
-import { Icon } from './Icon.jsx';
+import { useState } from "react";
+import { fromLocalInputValue, toLocalInputValue } from "../domain.js";
+import { Avatar } from "./Avatar.jsx";
+import { useModalDialog } from "./ConfirmDialog.jsx";
+import { Icon } from "./Icon.jsx";
 
 export function FrontEntryModal({
   members,
   selectedMemberId,
   initialEntry,
-  mode = 'live',
+  mode = "live",
   onClose,
   onSave,
   onStartLive,
@@ -16,32 +16,24 @@ export function FrontEntryModal({
 }) {
   const available = members.filter((member) => !member.deletedAt);
   const editing = Boolean(initialEntry);
-  const live = mode === 'live' && !editing;
+  const live = mode === "live" && !editing;
   const [memberIds, setMemberIds] = useState(() => {
     if (initialEntry?.memberId) return [initialEntry.memberId];
-    if (
-      selectedMemberId &&
-      available.some((member) => member.id === selectedMemberId)
-    ) {
+    if (selectedMemberId && available.some((member) => member.id === selectedMemberId)) {
       return [selectedMemberId];
     }
     return [];
   });
   const [startedAt, setStartedAt] = useState(
-    () => toLocalInputValue(initialEntry?.startedAt) || '',
+    () => toLocalInputValue(initialEntry?.startedAt) || "",
   );
-  const [endedAt, setEndedAt] = useState(() =>
-    toLocalInputValue(initialEntry?.endedAt),
-  );
-  const [note, setNote] = useState(initialEntry?.note ?? '');
-  const [tagsText, setTagsText] = useState(
-    (initialEntry?.tags ?? []).join(', '),
-  );
-  const [approximate, setApproximate] = useState(
-    initialEntry?.approximate === true,
-  );
-  const [splitAt, setSplitAt] = useState('');
-  const [error, setError] = useState('');
+  const [endedAt, setEndedAt] = useState(() => toLocalInputValue(initialEntry?.endedAt));
+  const [note, setNote] = useState(initialEntry?.note ?? "");
+  const [tagsText, setTagsText] = useState((initialEntry?.tags ?? []).join(", "));
+  const [approximate, setApproximate] = useState(initialEntry?.approximate === true);
+  const [splitAt, setSplitAt] = useState("");
+  const [frontAction, setFrontAction] = useState("add");
+  const [error, setError] = useState("");
   const [baseline] = useState(() => ({
     memberIds,
     startedAt,
@@ -52,7 +44,7 @@ export function FrontEntryModal({
   }));
   const dirty =
     !live &&
-    (memberIds.join('|') !== baseline.memberIds.join('|') ||
+    (memberIds.join("|") !== baseline.memberIds.join("|") ||
       startedAt !== baseline.startedAt ||
       endedAt !== baseline.endedAt ||
       note !== baseline.note ||
@@ -73,24 +65,24 @@ export function FrontEntryModal({
     event.preventDefault();
     try {
       if (memberIds.length === 0) {
-        throw new Error('Choose who is fronting.');
+        throw new Error("Choose who is fronting.");
       }
       const meta = {
         note: note.trim(),
         tags: tagsText
-          .split(',')
+          .split(",")
           .map((tag) => tag.trim())
           .filter(Boolean),
         approximate,
       };
       if (live) {
-        onStartLive(memberIds, undefined, 'live', meta);
+        onStartLive(memberIds, undefined, frontAction === "replace" ? "replace" : "live", meta);
         return;
       }
       onSave(
         memberIds,
         startedAt ? fromLocalInputValue(startedAt) : undefined,
-        endedAt ? fromLocalInputValue(endedAt) : '',
+        endedAt ? fromLocalInputValue(endedAt) : "",
         initialEntry?.id ?? null,
         meta,
       );
@@ -118,10 +110,10 @@ export function FrontEntryModal({
           <div className="modal-title-group">
             <h2 id="front-dialog-title">
               {editing
-                ? 'Edit front entry'
+                ? "Edit front entry"
                 : live
-                  ? 'Who is fronting right now?'
-                  : 'Add a past session'}
+                  ? "Who is fronting right now?"
+                  : "Add a past session"}
             </h2>
             {dirty && <span className="unsaved-note">Unsaved changes</span>}
           </div>
@@ -139,11 +131,7 @@ export function FrontEntryModal({
           <>
             <p>Add a member before starting a fronting session.</p>
             <div className="modal-footer">
-              <button
-                type="button"
-                className="primary-button"
-                onClick={onClose}
-              >
+              <button type="button" className="primary-button" onClick={onClose}>
                 Close
               </button>
             </div>
@@ -151,9 +139,27 @@ export function FrontEntryModal({
         ) : (
           <>
             <fieldset className="member-picker">
-              <legend>
-                {editing ? 'Member' : 'Choose one or more members'}
-              </legend>
+              <legend>{editing ? "Member" : "Choose one or more members"}</legend>
+              {live && (
+                <div className="front-action-toggle" role="group" aria-label="Fronting action">
+                  <button
+                    type="button"
+                    className={frontAction === "add" ? "pill-button active-tag" : "pill-button"}
+                    aria-pressed={frontAction === "add"}
+                    onClick={() => setFrontAction("add")}
+                  >
+                    Add to front
+                  </button>
+                  <button
+                    type="button"
+                    className={frontAction === "replace" ? "pill-button active-tag" : "pill-button"}
+                    aria-pressed={frontAction === "replace"}
+                    onClick={() => setFrontAction("replace")}
+                  >
+                    Replace front
+                  </button>
+                </div>
+              )}
               <div className="member-picker-grid">
                 {available.map((member) => {
                   const selected = memberIds.includes(member.id);
@@ -161,9 +167,7 @@ export function FrontEntryModal({
                     <button
                       type="button"
                       key={member.id}
-                      className={
-                        selected ? 'member-pick active' : 'member-pick'
-                      }
+                      className={selected ? "member-pick active" : "member-pick"}
                       aria-pressed={selected}
                       onClick={() => toggleMember(member.id)}
                     >
@@ -224,9 +228,7 @@ export function FrontEntryModal({
                         );
                       } catch (caught) {
                         setError(
-                          caught instanceof Error
-                            ? caught.message
-                            : 'Could not split session.',
+                          caught instanceof Error ? caught.message : "Could not split session.",
                         );
                       }
                     }}
@@ -235,8 +237,7 @@ export function FrontEntryModal({
                   </button>
                 </span>
                 <small className="field-hint">
-                  Ends this session at that time and starts a new one for the
-                  same member(s).
+                  Ends this session at that time and starts a new one for the same member(s).
                 </small>
               </label>
             )}
@@ -268,19 +269,11 @@ export function FrontEntryModal({
               </p>
             )}
             <div className="modal-footer">
-              <button
-                type="button"
-                className="pill-button"
-                onClick={requestClose}
-              >
+              <button type="button" className="pill-button" onClick={requestClose}>
                 Cancel
               </button>
               <button className="primary-button" type="submit">
-                {editing
-                  ? 'Save changes'
-                  : live
-                    ? 'Start fronting'
-                    : 'Add session'}
+                {editing ? "Save changes" : live ? "Start fronting" : "Add session"}
               </button>
             </div>
           </>

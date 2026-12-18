@@ -1,8 +1,8 @@
-import { formatDuration } from '../domain.js';
-import { formatDate, formatTime, formatLocalDateKey } from '../helpers.js';
-import { Avatar } from './Avatar.jsx';
-import { EmptyState } from './EmptyState.jsx';
-import { Icon } from './Icon.jsx';
+import { formatDuration } from "../domain.js";
+import { formatDate, formatTime, formatLocalDateKey } from "../helpers.js";
+import { Avatar } from "./Avatar.jsx";
+import { EmptyState } from "./EmptyState.jsx";
+import { Icon } from "./Icon.jsx";
 
 export function FrontTimeline({
   groups,
@@ -34,7 +34,7 @@ export function FrontTimeline({
     dayGroups.get(key).push(entry);
   }
   const keys = [...dayGroups.keys()].sort((a, b) =>
-    a === 'unknown' ? 1 : b === 'unknown' ? -1 : b.localeCompare(a),
+    a === "unknown" ? 1 : b === "unknown" ? -1 : b.localeCompare(a),
   );
   function renderRow(entry) {
     const members = (entry.members ?? []).filter((m) => m.member);
@@ -43,9 +43,9 @@ export function FrontTimeline({
     return (
       <li
         key={entry.id}
-        className={entry.ongoing ? 'timeline-item ongoing' : 'timeline-item'}
+        className={entry.ongoing ? "timeline-item ongoing" : "timeline-item"}
         style={{
-          '--member-color': first?.member?.color ?? '#895bfa',
+          "--member-color": first?.member?.color ?? "#895bfa",
         }}
       >
         {onToggleMerge && (
@@ -54,18 +54,14 @@ export function FrontTimeline({
               type="checkbox"
               checked={Boolean(mergeSelection?.has(entry.id))}
               onChange={() => onToggleMerge(entry)}
-              aria-label={`Select session for ${names.join(', ') || 'fronting'} to merge`}
+              aria-label={`Select session for ${names.join(", ") || "fronting"} to merge`}
             />
           </label>
         )}
         <span className="timeline-rail" aria-hidden="true" />
         <div className="timeline-avatars">
           {members.length > 0 ? (
-            members
-              .slice(0, 3)
-              .map((item) => (
-                <Avatar key={item.memberId} member={item.member} />
-              ))
+            members.slice(0, 3).map((item) => <Avatar key={item.memberId} member={item.member} />)
           ) : (
             <span className="avatar" aria-hidden="true">
               ✦
@@ -84,10 +80,9 @@ export function FrontTimeline({
                   >
                     {item.member.name}
                   </button>
-                  {item.memberId === entry.primaryMemberId &&
-                    members.length > 1 && (
-                      <span className="primary-badge">primary</span>
-                    )}
+                  {item.memberId === entry.primaryMemberId && members.length > 1 && (
+                    <span className="primary-badge">primary</span>
+                  )}
                   {item.memberId !== entry.primaryMemberId &&
                     members.length > 1 &&
                     onMakePrimary && (
@@ -110,10 +105,8 @@ export function FrontTimeline({
           <small>
             {entry.startedAt
               ? `${formatDate(entry.startedAt)} · ${formatTime(entry.startedAt)}`
-              : 'start time unknown'}
-            {entry.endedAt
-              ? ` → ${formatDate(entry.endedAt)} · ${formatTime(entry.endedAt)}`
-              : ''}
+              : "start time unknown"}
+            {entry.endedAt ? ` → ${formatDate(entry.endedAt)} · ${formatTime(entry.endedAt)}` : ""}
           </small>
           <span className="timeline-duration">
             {entry.ongoing
@@ -121,13 +114,9 @@ export function FrontTimeline({
               : formatDuration(entry.durationMs)}
           </span>
           {entry.note && <p className="timeline-note">{entry.note}</p>}
-          {entry.approximate && (
-            <span className="approx-badge">approximate times</span>
-          )}
+          {entry.approximate && <span className="approx-badge">approximate times</span>}
           {(entry.tags ?? []).length > 0 && (
-            <span className="timeline-tags">
-              {entry.tags.map((tag) => `#${tag}`).join('  ')}
-            </span>
+            <span className="timeline-tags">{entry.tags.map((tag) => `#${tag}`).join("  ")}</span>
           )}
         </div>
         <div className="timeline-actions">
@@ -135,7 +124,7 @@ export function FrontTimeline({
             type="button"
             className="icon-button"
             onClick={() => onEdit(entry)}
-            aria-label={`Edit front entry for ${names.join(', ') || 'member'}`}
+            aria-label={`Edit front entry for ${names.join(", ") || "member"}`}
             title="Edit"
           >
             <Icon name="pencil" size={16} />
@@ -144,7 +133,7 @@ export function FrontTimeline({
             type="button"
             className="icon-button danger-action"
             onClick={() => onDelete(entry.id)}
-            aria-label={`Delete front entry for ${names.join(', ') || 'member'}`}
+            aria-label={`Delete front entry for ${names.join(", ") || "member"}`}
             title="Delete"
           >
             <Icon name="trash" size={16} />
@@ -165,13 +154,13 @@ export function FrontTimeline({
       {keys.map((key) => {
         const group = dayGroups.get(key);
         const dayLabel =
-          key === 'unknown'
-            ? 'Unknown date'
+          key === "unknown"
+            ? "Unknown date"
             : new Date(`${key}T12:00:00`).toLocaleDateString([], {
-                weekday: 'short',
-                month: 'short',
-                day: 'numeric',
-                year: 'numeric',
+                weekday: "short",
+                month: "short",
+                day: "numeric",
+                year: "numeric",
               });
         return (
           <section className="timeline-day" key={key}>

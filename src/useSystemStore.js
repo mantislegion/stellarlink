@@ -1,6 +1,6 @@
-import { useCallback, useRef, useState } from 'react';
-import { popUndo, pushUndo } from './domain.js';
-import { logError } from './logger.js';
+import { useCallback, useRef, useState } from "react";
+import { popUndo, pushUndo } from "./domain.js";
+import { logError } from "./logger.js";
 
 // Shared state + undo store for the desktop and mobile apps.
 //
@@ -31,14 +31,13 @@ export function useSystemStore(initialData, options = {}) {
 
   const setData = useCallback(
     (next) => {
-      const resolved =
-        typeof next === 'function' ? next(dataRef.current) : next;
+      const resolved = typeof next === "function" ? next(dataRef.current) : next;
       if (validateOnSet && resolved) {
         try {
           validateOnSet(resolved);
         } catch (error) {
-          logError('invariant-violation', {
-            errorName: error?.constructor?.name ?? 'Error',
+          logError("invariant-violation", {
+            errorName: error?.constructor?.name ?? "Error",
           });
         }
       }

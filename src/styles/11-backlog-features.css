@@ -1,0 +1,798 @@
+/* Backlog features: member cards, pinned cards, calendar, relationships,
+   collapsible front sections, map focus, template editor, terminology. */
+
+/* ---- Members: pronouns + tinted fronting button + card sizes ---- */
+
+.member-pronouns {
+  color: var(--accent-text, var(--accent));
+  font-size: 0.72rem;
+  font-weight: 600;
+  opacity: 0.95;
+}
+
+.member-row .fronting-toggle:not(.fronting) {
+  border-color: color-mix(in srgb, var(--member-color, var(--accent)) 45%, transparent);
+  background: color-mix(in srgb, var(--member-color, var(--accent)) 16%, transparent);
+  color: var(--app-text, inherit);
+}
+
+.member-row .fronting-toggle:not(.fronting) .status-dot {
+  background: var(--member-color, var(--accent));
+}
+
+.member-row .fronting-toggle.fronting {
+  border-color: #17845b;
+  background: #dff4e9;
+  color: #145f43;
+}
+
+.member-list-compact .member-row {
+  min-height: 56px;
+  padding: 6px 11px;
+  gap: 10px;
+}
+
+.member-list-compact .member-row .avatar {
+  width: 38px;
+  height: 38px;
+  font-size: 1.25rem;
+}
+
+.member-list-compact .member-row .last-active {
+  display: none;
+}
+
+.member-list-comfortable .member-row {
+  min-height: 75px;
+}
+
+.member-list-large .member-row {
+  min-height: 104px;
+  padding: 18px 18px;
+  gap: 18px;
+}
+
+.member-list-large .member-row .avatar {
+  width: 68px;
+  height: 68px;
+  font-size: 2.25rem;
+}
+
+.member-list-large .member-row .member-copy strong {
+  font-size: 1rem;
+}
+
+.card-size-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ---- Pinned card grid (members page + home) ---- */
+
+.pinned-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 10px;
+}
+
+.pinned-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--member-color, var(--accent));
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--member-color, var(--surface)) 10%, var(--surface));
+  text-align: left;
+}
+
+.pinned-card-main,
+.pinned-card-button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+.pinned-card-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.pinned-card-copy strong {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pinned-card-copy small {
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+.pinned-card-copy .pinned-fronting {
+  color: var(--success, #48c991);
+  font-weight: 600;
+}
+
+.pinned-card .avatar {
+  width: 36px;
+  height: 36px;
+  font-size: 1.15rem;
+  border: 2px solid var(--member-color, var(--accent));
+  flex: none;
+}
+
+.pinned-card .pinned-icon {
+  flex: none;
+}
+
+/* ---- Home: pinned toggle + tighter spacing ---- */
+
+.home-pinned-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.home-dashboard-grid {
+  gap: 12px;
+}
+
+.home-dashboard-grid > .content-section {
+  margin-top: 0;
+}
+
+/* ---- Collapsible sections (front page) ---- */
+
+.collapsible-section .collapsible-trigger {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+.collapsible-section .collapsible-trigger h2 {
+  margin: 0;
+}
+
+.collapsible-section .collapsible-trigger .muted {
+  margin-left: auto;
+}
+
+.collapse-chevron {
+  transition: transform 160ms ease;
+  flex: none;
+}
+
+.collapse-chevron.open {
+  transform: rotate(180deg);
+}
+
+.collapsible-body {
+  margin-top: 12px;
+}
+
+.front-summary-details > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.front-summary-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.front-summary-details > summary::before {
+  content: "▸";
+  margin-right: 6px;
+  color: var(--muted);
+}
+
+.front-summary-details[open] > summary::before {
+  content: "▾";
+}
+
+.front-summary-body {
+  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* ---- Front view toggle + calendar ---- */
+
+.view-toggle,
+.front-action-toggle {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.calendar-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.calendar-month {
+  min-width: 140px;
+  text-align: center;
+  font-weight: 600;
+}
+
+.calendar-today {
+  margin-left: auto;
+}
+
+.calendar-weekdays,
+.calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.calendar-weekdays span {
+  text-align: center;
+  font-size: 0.68rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.calendar-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  min-height: 64px;
+  padding: 5px 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--app-text, inherit);
+  text-align: left;
+  overflow: hidden;
+}
+
+.calendar-cell-blank {
+  border: 0;
+  background: transparent;
+  min-height: 0;
+}
+
+.calendar-cell:hover {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.calendar-cell-today {
+  border-color: var(--accent);
+}
+
+.calendar-cell-selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.calendar-day-number {
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.calendar-bars {
+  display: flex;
+  gap: 2px;
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.calendar-bar {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+}
+
+.calendar-intensity {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 4px;
+  background: var(--accent);
+}
+
+.calendar-day-panel {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.calendar-day-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.calendar-day-entry {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface-light);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--member-color, var(--accent));
+}
+
+.calendar-day-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.calendar-day-copy small {
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+/* ---- Member page: relationships, pronouns on timeline ---- */
+
+.timeline-pronouns {
+  display: inline-block;
+  margin-bottom: 2px;
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--accent-text, var(--accent));
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.relationship-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.relationship-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--member-color, var(--accent));
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.relationship-member {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 140px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+.relationship-member span {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.relationship-member small {
+  color: var(--muted);
+  font-size: 0.74rem;
+}
+
+.relationship-actions,
+.relationship-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.relationship-edit input {
+  max-width: 180px;
+}
+
+.relationship-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.relationship-add label {
+  display: grid;
+  gap: 4px;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.relationship-add .form-error {
+  flex-basis: 100%;
+}
+
+/* ---- Map: focus a member ---- */
+
+.map-node {
+  transition:
+    opacity 160ms ease,
+    transform 160ms ease;
+}
+
+.map-node-selected {
+  transform: translate(-50%, -50%) scale(1.14);
+  z-index: 2;
+}
+
+.map-node-dimmed {
+  opacity: 0.25;
+}
+
+.map-line {
+  transition: opacity 160ms ease;
+}
+
+.map-focus-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+/* ---- Settings: terminology presets, system fields, template editor ---- */
+
+.terminology-row {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.terminology-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.terminology-presets .pill-button small {
+  opacity: 0.7;
+  font-weight: 400;
+}
+
+.system-fields-settings {
+  padding: 12px 14px;
+  display: grid;
+  gap: 10px;
+}
+
+.system-fields-settings .section-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.system-field-examples {
+  display: grid;
+  gap: 6px;
+}
+
+.system-field-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.system-field-label {
+  flex: 1;
+  min-width: 140px;
+}
+
+.system-field-label input {
+  width: 100%;
+}
+
+.system-field-row .field-style-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.system-field-row .field-style-controls label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.template-row-actions {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.template-create-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 0 0;
+  border-top: 1px solid var(--line);
+}
+
+.template-editor-preview {
+  display: flex;
+  justify-content: center;
+  margin: 4px 0 10px;
+}
+
+.template-editor .profile-preview {
+  width: 100%;
+  max-width: 360px;
+}
+
+/* ---- Journal authors ---- */
+
+.journal-authors {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.journal-authors-label {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.journal-authors-list {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.author-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid color-mix(in srgb, var(--member-color, var(--accent)) 45%, transparent);
+  background: color-mix(in srgb, var(--member-color, var(--accent)) 14%, transparent);
+  color: inherit;
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+/* ---- Light theme adjustments ---- */
+
+.light-theme .calendar-cell {
+  background: #fff;
+}
+
+.light-theme .pinned-card,
+.light-theme .relationship-row,
+.light-theme .system-field-row {
+  background: color-mix(in srgb, var(--member-color, var(--surface)) 10%, var(--surface));
+}
+
+.light-theme .pinned-card:hover,
+.light-theme .relationship-row:hover {
+  background: color-mix(in srgb, var(--member-color, var(--surface)) 16%, var(--surface));
+}
+
+.light-theme .calendar-day-panel,
+.light-theme .calendar-day-entry {
+  background: #f7f5fc;
+}
+
+.light-theme .pinned-card-copy strong,
+.light-theme .relationship-member strong,
+.light-theme .calendar-day-copy strong {
+  color: #2c2540;
+}
+
+/* ---- Settings: consistent text styling for Data & About sections ---- */
+
+.settings-accordion-panel .settings-note,
+.settings-accordion-panel .backup-warning,
+.settings-accordion-panel .about-card p,
+.settings-accordion-panel .version-row {
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  letter-spacing: 0.01em;
+}
+
+.settings-accordion-panel .settings-actions > button strong {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.settings-accordion-panel .settings-actions > button small {
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.45;
+}
+
+.settings-accordion-panel .about-card p,
+.settings-accordion-panel .backup-warning {
+  color: var(--muted-strong, #c5bfd9);
+}
+
+.settings-accordion-panel .about-card strong {
+  color: var(--app-text, #eeeaff);
+}
+
+.settings-accordion-panel .about-card + .settings-note,
+.settings-accordion-panel .settings-note + .settings-actions {
+  margin-top: 12px;
+}
+
+.settings-accordion-panel .replay-tutorial {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 12px;
+  font-size: 0.8125rem;
+}
+
+.light-theme .settings-accordion-panel .about-card p,
+.light-theme .settings-accordion-panel .about-card strong {
+  color: #433a5e;
+}
+
+.light-theme .settings-accordion-panel .about-card strong {
+  color: #2c2540;
+}
+
+/* Template editor: keep the focused name field clear of the sticky header. */
+.template-editor {
+  width: min(100%, 520px);
+  scroll-padding-top: 92px;
+}
+
+.template-editor > label:first-of-type {
+  scroll-margin-top: 92px;
+}
+
+/* Relationship add form: dark inputs matching other settings fields. */
+.relationship-add select,
+.relationship-add input {
+  min-height: 34px;
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: #100e19;
+  color: var(--app-text, #ded8f1);
+  font-size: 0.78rem;
+}
+
+.light-theme .relationship-add select,
+.light-theme .relationship-add input {
+  background: #fff;
+  color: #2c2540;
+}
+
+.relationship-add button[type="submit"] {
+  min-height: 34px;
+}
+
+/* System-wide custom fields editor: match the app's input styling. */
+.system-fields-settings input,
+.system-fields-settings select {
+  min-height: 36px;
+  padding: 8px 10px;
+  border: 1px solid rgba(183, 162, 255, 0.18);
+  border-radius: var(--radius-sm);
+  background: #211e31;
+  color: #eeeaff;
+  font-size: 0.78rem;
+}
+
+.system-field-row input[type="color"],
+.system-field-row input[type="text"] {
+  padding: 3px;
+}
+
+.system-field-row .field-style-controls input[type="color"] {
+  width: 34px;
+  height: 30px;
+  min-height: 0;
+  padding: 2px;
+  cursor: pointer;
+}
+
+.system-field-row .field-style-controls select {
+  min-height: 30px;
+  padding: 4px 6px;
+}
+
+.system-field-row .system-field-label input {
+  width: 100%;
+}
+
+.system-fields-settings .save-template-row {
+  align-items: flex-end;
+}
+
+.system-fields-settings .save-template-row .pill-button {
+  min-height: 36px;
+}
+
+.light-theme .system-fields-settings input,
+.light-theme .system-fields-settings select {
+  background: #fff;
+  color: #2c2540;
+  border-color: rgba(83, 64, 130, 0.2);
+}
+
+/* Terminology preset chips: keep each label on one line. */
+.terminology-presets .pill-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.terminology-presets .pill-button small {
+  font-size: 0.68rem;
+}
+
+/* Template editor preview: keep identity rows inside the card. */
+.template-editor .profile-preview {
+  position: relative;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  gap: 12px;
+  margin-bottom: 0;
+}
+
+.template-editor .preview-identity {
+  position: static;
+  padding: 0 0 0 2px;
+}
+
+.template-editor .preview-card {
+  margin-top: 2px;
+}

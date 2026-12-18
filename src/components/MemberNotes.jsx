@@ -1,10 +1,10 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from "react";
 
 export function MemberNotes({ member, status, onEditing, onSaveNotes }) {
-  const [value, setValue] = useState(member.notes ?? '');
+  const [value, setValue] = useState(member.notes ?? "");
   const timerRef = useRef(null);
   const valueRef = useRef(value);
-  const flushedRef = useRef(member.notes ?? '');
+  const flushedRef = useRef(member.notes ?? "");
   const saveRef = useRef(onSaveNotes);
   valueRef.current = value;
   saveRef.current = onSaveNotes;
@@ -20,17 +20,17 @@ export function MemberNotes({ member, status, onEditing, onSaveNotes }) {
   }, [member.id]);
 
   const statusClass =
-    status === 'save failed'
-      ? 'notes-status-failed'
-      : status === 'saved'
-        ? 'notes-status-saved'
-        : 'notes-status-saving';
+    status === "save failed"
+      ? "notes-status-failed"
+      : status === "saved"
+        ? "notes-status-saved"
+        : "notes-status-saving";
   const statusText =
-    status === 'save failed'
-      ? 'Save failed — keep typing to retry'
-      : status === 'saving…'
-        ? 'Saving…'
-        : 'Saved on this device';
+    status === "save failed"
+      ? "Save failed — keep typing to retry"
+      : status === "saving…"
+        ? "Saving…"
+        : "Saved on this device";
 
   return (
     <>

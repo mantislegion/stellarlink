@@ -1,13 +1,6 @@
-import {
-  StrictMode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
-import { createRoot } from 'react-dom/client';
-import { version as APP_VERSION } from '../package.json';
+import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { version as APP_VERSION } from "../package.json";
 import {
   addMemberLink,
   archiveMember as applyArchiveMember,
@@ -40,6 +33,7 @@ import {
   getFrontTimeline,
   getGreeting,
   getMemberStats,
+  getMemberLinks,
   getReadableAccent,
   groupFrontEntries,
   LEGACY_STORAGE_KEYS,
@@ -53,7 +47,11 @@ import {
   normalizeLockSecret,
   paginate,
   permanentlyDeleteMember,
-  profileColors,
+  pluralizeTerm,
+  addSystemField,
+  deleteSystemField,
+  updateSystemField,
+  replaceFront,
   reconcileFronting,
   removeFront,
   removeMemberLink,
@@ -76,67 +74,56 @@ import {
   updateMemberProfile,
   validateState,
   verifyBackupChecksum,
-} from './domain.js';
-import { Icon } from './components/Icon.jsx';
-import { AppLockScreen } from './components/AppLockScreen.jsx';
-import { TutorialModal, tutorialSteps } from './components/TutorialModal.jsx';
-import { ConfirmContext, ConfirmDialog } from './components/ConfirmDialog.jsx';
-import { Avatar } from './components/Avatar.jsx';
-import { Header } from './components/Header.jsx';
-import { ShortcutsHelp } from './components/ShortcutsHelp.jsx';
-import { EmptyState } from './components/EmptyState.jsx';
-import { FrontWeekStats } from './components/FrontWeekStats.jsx';
-import { JournalMarkdown } from './components/JournalMarkdown.jsx';
-import { HexColorInput } from './components/ColorInputs.jsx';
-import { GlobalSearch, navigation } from './components/GlobalSearch.jsx';
-import { MemberProfile } from './components/MemberProfile.jsx';
-import { LogList } from './components/LogList.jsx';
-import { FrontEntryModal } from './components/FrontEntryModal.jsx';
-import { FrontTimeline } from './components/FrontTimeline.jsx';
-import { JournalModal } from './components/JournalModal.jsx';
-import { MemberModal } from './components/MemberModal.jsx';
-import {
-  ProfileModal,
-  ProfileAppearanceModal,
-} from './components/ProfileModal.jsx';
-import { OnboardingModal } from './components/OnboardingModal.jsx';
-import { SettingsPanel } from './components/SettingsPanel.jsx';
-import { SystemMapBoard } from './components/SystemMapBoard.jsx';
-import { HomeDashboard, HomeSlot } from './components/HomeDashboard.jsx';
-import { loadHomeLayout, saveHomeLayout } from './homeDashboard.js';
-import {
-  downloadBlob,
-  formatBytes,
-  formatDate,
-  formatTime,
-} from './helpers.js';
-import { useSystemStore } from './useSystemStore.js';
-import { logError } from './logger.js';
-import './styles/01-foundation.css';
-import './styles/02-layout-overview.css';
-import './styles/03-responsive-forms-members.css';
-import './styles/04-settings-modals.css';
-import './styles/05-light-theme.css';
-import './styles/06-high-contrast.css';
-import './styles/07-front-timeline.css';
-import './styles/08-motion-profile-overrides.css';
-import './styles/09-home-front-card.css';
-import './styles/10-home-dashboard.css';
+} from "./domain.js";
+import { Icon } from "./components/Icon.jsx";
+import { AppLockScreen } from "./components/AppLockScreen.jsx";
+import { TutorialModal, tutorialSteps } from "./components/TutorialModal.jsx";
+import { ConfirmContext, ConfirmDialog } from "./components/ConfirmDialog.jsx";
+import { Avatar } from "./components/Avatar.jsx";
+import { Header } from "./components/Header.jsx";
+import { ShortcutsHelp } from "./components/ShortcutsHelp.jsx";
+import { EmptyState } from "./components/EmptyState.jsx";
+import { FrontWeekStats } from "./components/FrontWeekStats.jsx";
+import { JournalMarkdown } from "./components/JournalMarkdown.jsx";
+import { GlobalSearch, navigation } from "./components/GlobalSearch.jsx";
+import { MemberProfile } from "./components/MemberProfile.jsx";
+import { LogList } from "./components/LogList.jsx";
+import { FrontEntryModal } from "./components/FrontEntryModal.jsx";
+import { FrontTimeline } from "./components/FrontTimeline.jsx";
+import { FrontCalendar } from "./components/FrontCalendar.jsx";
+import { JournalModal } from "./components/JournalModal.jsx";
+import { MemberModal } from "./components/MemberModal.jsx";
+import { ProfileModal, ProfileAppearanceModal } from "./components/ProfileModal.jsx";
+import { TemplateEditorModal } from "./components/TemplateEditorModal.jsx";
+import { OnboardingModal } from "./components/OnboardingModal.jsx";
+import { SettingsPanel } from "./components/SettingsPanel.jsx";
+import { SystemMapBoard } from "./components/SystemMapBoard.jsx";
+import { HomeDashboard } from "./components/HomeDashboard.jsx";
+import { downloadBlob, formatBytes, formatDate, formatTime } from "./helpers.js";
+import { useSystemStore } from "./useSystemStore.js";
+import { logError } from "./logger.js";
+import "./styles/01-foundation.css";
+import "./styles/02-layout-overview.css";
+import "./styles/03-responsive-forms-members.css";
+import "./styles/04-settings-modals.css";
+import "./styles/05-light-theme.css";
+import "./styles/06-high-contrast.css";
+import "./styles/07-front-timeline.css";
+import "./styles/08-motion-profile-overrides.css";
+import "./styles/09-home-front-card.css";
+import "./styles/10-home-dashboard.css";
+import "./styles/11-backlog-features.css";
 
 function readState() {
   const saved = localStorage.getItem(STORAGE_KEY);
   if (saved) return validateState(migrateState(JSON.parse(saved)));
-  const legacy = LEGACY_STORAGE_KEYS.map((key) =>
-    localStorage.getItem(key),
-  ).find(Boolean);
-  return legacy
-    ? validateState(migrateState(JSON.parse(legacy)))
-    : createInitialState();
+  const legacy = LEGACY_STORAGE_KEYS.map((key) => localStorage.getItem(key)).find(Boolean);
+  return legacy ? validateState(migrateState(JSON.parse(legacy))) : createInitialState();
 }
 
 function readStartedFlag() {
   try {
-    return localStorage.getItem('stellarlink.started') === 'yes';
+    return localStorage.getItem("stellarlink.started") === "yes";
   } catch {
     return false;
   }
@@ -144,12 +131,10 @@ function readStartedFlag() {
 
 function readAppLock() {
   try {
-    const raw = localStorage.getItem('stellarlink.appLock');
+    const raw = localStorage.getItem("stellarlink.appLock");
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    return parsed &&
-      typeof parsed.salt === 'string' &&
-      typeof parsed.hash === 'string'
+    return parsed && typeof parsed.salt === "string" && typeof parsed.hash === "string"
       ? parsed
       : null;
   } catch {
@@ -159,8 +144,8 @@ function readAppLock() {
 
 function writeAppLock(lock) {
   try {
-    if (lock) localStorage.setItem('stellarlink.appLock', JSON.stringify(lock));
-    else localStorage.removeItem('stellarlink.appLock');
+    if (lock) localStorage.setItem("stellarlink.appLock", JSON.stringify(lock));
+    else localStorage.removeItem("stellarlink.appLock");
   } catch {
     // Storage failures are surfaced by the main persistence path.
   }
@@ -168,7 +153,7 @@ function writeAppLock(lock) {
 
 function prefersLightScheme() {
   try {
-    return window.matchMedia('(prefers-color-scheme: light)').matches;
+    return window.matchMedia("(prefers-color-scheme: light)").matches;
   } catch {
     return false;
   }
@@ -176,36 +161,29 @@ function prefersLightScheme() {
 
 function getStartupState() {
   try {
-    return { data: readState(), error: '' };
+    return { data: readState(), error: "" };
   } catch (error) {
     return {
       data: null,
-      error:
-        error instanceof Error ? error.message : 'Unable to open local data.',
+      error: error instanceof Error ? error.message : "Unable to open local data.",
     };
   }
 }
 
-function memberCardText(member) {
-  const lines = [member.name || 'Member'];
+function memberCardText(member, systemFields = []) {
+  const lines = [member.name || "Member"];
   lines.push(
-    member.symbol
-      ? `${member.symbol} ${member.role || 'member'}`
-      : member.role || 'member',
+    member.symbol ? `${member.symbol} ${member.role || "member"}` : member.role || "member",
   );
   if (member.pronouns) lines.push(member.pronouns);
-  const statusParts = [member.status, member.mood, member.energy].filter(
-    Boolean,
-  );
-  if (statusParts.length) lines.push(statusParts.join(' · '));
   if (member.birthday) lines.push(`Birthday: ${member.birthday}`);
-  for (const field of member.fields ?? []) {
-    if (field.label && field.value)
-      lines.push(`${field.label}: ${field.value}`);
+  for (const field of systemFields) {
+    const value = member.fieldValues?.[field.id];
+    if (field.label && value) lines.push(`${field.label}: ${value}`);
   }
-  if (member.notes?.trim()) lines.push('', member.notes.trim());
-  lines.push('', '— Stellarlink member card');
-  return lines.join('\n');
+  if (member.notes?.trim()) lines.push("", member.notes.trim());
+  lines.push("", "— Stellarlink member card");
+  return lines.join("\n");
 }
 
 function loadCardImage(src) {
@@ -221,14 +199,14 @@ function loadCardImage(src) {
   });
 }
 
-async function drawMemberCardImage(member) {
-  const canvas = document.createElement('canvas');
+async function drawMemberCardImage(member, systemFields = []) {
+  const canvas = document.createElement("canvas");
   canvas.width = 900;
   canvas.height = 540;
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext("2d");
   const appearance = member.appearance ?? {};
-  const background = appearance.backgroundColor || '#171524';
-  const accent = member.color || '#895bfa';
+  const background = appearance.backgroundColor || "#171524";
+  const accent = member.color || "#895bfa";
   ctx.fillStyle = background;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.fillStyle = accent;
@@ -247,72 +225,52 @@ async function drawMemberCardImage(member) {
     const height = avatar.height * scale;
     ctx.drawImage(avatar, 150 - width / 2, 190 - height / 2, width, height);
   } else {
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '600 72px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(
-      member.symbol || (member.name || '?').trim().charAt(0).toUpperCase(),
-      150,
-      196,
-    );
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "600 72px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(member.symbol || (member.name || "?").trim().charAt(0).toUpperCase(), 150, 196);
   }
   ctx.restore();
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'alphabetic';
-  const textColor = appearance.textColor || '#eeeaff';
-  const mutedColor = appearance.mutedColor || '#918ba8';
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
+  const textColor = appearance.textColor || "#eeeaff";
+  const mutedColor = appearance.mutedColor || "#918ba8";
   const nameColor = appearance.nameColor || textColor;
   let x = 280;
   let y = 140;
   ctx.fillStyle = nameColor;
-  ctx.font = '700 52px system-ui, sans-serif';
-  ctx.fillText(member.name || 'Member', x, y, 580);
+  ctx.font = "700 52px system-ui, sans-serif";
+  ctx.fillText(member.name || "Member", x, y, 580);
   y += 44;
   ctx.fillStyle = textColor;
-  ctx.font = '400 28px system-ui, sans-serif';
-  const roleLine = [member.symbol, member.role || 'member', member.pronouns]
+  ctx.font = "400 28px system-ui, sans-serif";
+  const roleLine = [member.symbol, member.role || "member", member.pronouns]
     .filter(Boolean)
-    .join(' · ');
+    .join(" · ");
   ctx.fillText(roleLine, x, y, 580);
-  const statusParts = [member.status, member.mood, member.energy].filter(
-    Boolean,
-  );
-  if (statusParts.length) {
-    y += 44;
-    ctx.fillStyle = mutedColor;
-    ctx.font = '400 26px system-ui, sans-serif';
-    ctx.fillText(statusParts.join(' · '), x, y, 580);
-  }
   if (member.birthday) {
     y += 40;
     ctx.fillStyle = mutedColor;
     ctx.fillText(`Birthday: ${member.birthday}`, x, y, 580);
   }
   y += 56;
-  ctx.font = '400 24px system-ui, sans-serif';
-  for (const field of (member.fields ?? []).slice(0, 6)) {
-    if (!field.label || !field.value) continue;
+  ctx.font = "400 24px system-ui, sans-serif";
+  for (const field of systemFields.slice(0, 6)) {
+    const value = member.fieldValues?.[field.id];
+    if (!field.label || !value) continue;
     ctx.fillStyle = mutedColor;
-    ctx.fillText(
-      `${field.label}: ${String(field.value).slice(0, 60)}`,
-      x,
-      y,
-      580,
-    );
+    ctx.fillText(`${field.label}: ${String(value).slice(0, 60)}`, x, y, 580);
     y += 36;
     if (y > 480) break;
   }
   ctx.fillStyle = mutedColor;
-  ctx.font = '400 20px system-ui, sans-serif';
-  ctx.fillText('Stellarlink member card', 56, 500);
+  ctx.font = "400 20px system-ui, sans-serif";
+  ctx.fillText("Stellarlink member card", 56, 500);
   return new Promise((resolve, reject) => {
     canvas.toBlob(
-      (blob) =>
-        blob
-          ? resolve(blob)
-          : reject(new Error('Could not create card image.')),
-      'image/png',
+      (blob) => (blob ? resolve(blob) : reject(new Error("Could not create card image."))),
+      "image/png",
     );
   });
 }
@@ -356,18 +314,14 @@ function App() {
       try {
         validateState(startup.data);
       } catch (error) {
-        return error instanceof Error
-          ? error.message
-          : 'Unable to open local data.';
+        return error instanceof Error ? error.message : "Unable to open local data.";
       }
     }
-    return '';
+    return "";
   });
   const [navState, setNavState] = useState({
     index: 0,
-    history: [
-      { screen: 'home', memberId: null, journalId: null, frontFilter: 'all' },
-    ],
+    history: [{ screen: "home", memberId: null, journalId: null, frontFilter: "all" }],
   });
   const { index: navIndex, history: navHistory } = navState;
   const currentNav = navHistory[navIndex] ?? navHistory[0];
@@ -375,9 +329,7 @@ function App() {
   const selectedMemberId = currentNav.memberId;
   const selectedJournalId = currentNav.journalId;
   const frontMemberFilter = currentNav.frontFilter;
-  const [welcome, setWelcome] = useState(() =>
-    startup.data ? !readStartedFlag() : true,
-  );
+  const [welcome, setWelcome] = useState(() => (startup.data ? !readStartedFlag() : true));
   useEffect(() => {
     if (!readStartedFlag() && prefersLightScheme()) {
       setData((current) =>
@@ -390,14 +342,16 @@ function App() {
   }, []);
   const [modal, setModal] = useState(null);
   const [onboardStep, setOnboardStep] = useState(null);
-  const [memberQuery, setMemberQuery] = useState('');
-  const [journalQuery, setJournalQuery] = useState('');
+  const [memberQuery, setMemberQuery] = useState("");
+  const [journalQuery, setJournalQuery] = useState("");
 
   const [notice, setNotice] = useState(null);
   const [tutorialStep, setTutorialStep] = useState(null);
   const [editingFrontId, setEditingFrontId] = useState(null);
-  const [frontMode, setFrontMode] = useState('live');
+  const [frontMode, setFrontMode] = useState("live");
   const [editingJournalId, setEditingJournalId] = useState(null);
+  const [templateEditor, setTemplateEditor] = useState(null);
+  const [frontView, setFrontView] = useState("list");
   // The undo bar auto-dismisses so it does not sit over content indefinitely;
   // each new undoable change resets the timer via the undoCount dep.
   useEffect(() => {
@@ -408,59 +362,46 @@ function App() {
   const scrollPositionsRef = useRef(new Map());
   const [confirmRequest, setConfirmRequest] = useState(null);
   const confirmResolverRef = useRef(null);
-  const [memberSort, setMemberSort] = useState('name');
-  const [memberRole, setMemberRole] = useState('all');
+  const [memberSort, setMemberSort] = useState("name");
+  const [memberRole, setMemberRole] = useState("all");
   const [frontingOnly, setFrontingOnly] = useState(false);
-  const [frontMergeSelection, setFrontMergeSelection] = useState(
-    () => new Set(),
-  );
+  const [frontMergeSelection, setFrontMergeSelection] = useState(() => new Set());
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [memberSelectMode, setMemberSelectMode] = useState(false);
-  const [recolorMemberId, setRecolorMemberId] = useState(null);
-  const [recolorDraft, setRecolorDraft] = useState('#895bfa');
   const [selectedMemberIds, setSelectedMemberIds] = useState(() => new Set());
-  const [journalSort, setJournalSort] = useState('newest');
+  const [journalSort, setJournalSort] = useState("newest");
   const [journalPage, setJournalPage] = useState(1);
   const [journalSelectMode, setJournalSelectMode] = useState(false);
   const [selectedJournalIds, setSelectedJournalIds] = useState(() => new Set());
-  const [tagName, setTagName] = useState('');
-  const [tagNewName, setTagNewName] = useState('');
-  const [journalTagFilter, setJournalTagFilter] = useState('');
-  const [bulkTagName, setBulkTagName] = useState('');
-  const [notesSaveStatus, setNotesSaveStatus] = useState('saved');
+  const [tagName, setTagName] = useState("");
+  const [tagNewName, setTagNewName] = useState("");
+  const [journalTagFilter, setJournalTagFilter] = useState("");
+  const [bulkTagName, setBulkTagName] = useState("");
+  const [notesSaveStatus, setNotesSaveStatus] = useState("saved");
   const notesPendingRef = useRef(false);
   const importInputRef = useRef(null);
-  const [accentHex, setAccentHex] = useState(
-    () => startup.data?.settings?.accent ?? '#895bfa',
-  );
+  const [accentHex, setAccentHex] = useState(() => startup.data?.settings?.accent ?? "#895bfa");
   const [storageBroken, setStorageBroken] = useState(false);
   const [openSettingsSection, setOpenSettingsSection] = useState(null);
   const [lastBackupAt, setLastBackupAt] = useState(() => {
     try {
-      return localStorage.getItem('stellarlink.lastBackupAt') || '';
+      return localStorage.getItem("stellarlink.lastBackupAt") || "";
     } catch {
-      return '';
+      return "";
     }
   });
   const [appLock, setAppLock] = useState(() => readAppLock());
   const [locked, setLocked] = useState(() => Boolean(readAppLock()));
-  const [homeLayout, setHomeLayout] = useState(() => loadHomeLayout());
-  useEffect(() => {
-    saveHomeLayout(homeLayout);
-  }, [homeLayout]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     try {
-      return localStorage.getItem('stellarlink.sidebarCollapsed') === '1';
+      return localStorage.getItem("stellarlink.sidebarCollapsed") === "1";
     } catch {
       return false;
     }
   });
   useEffect(() => {
     try {
-      localStorage.setItem(
-        'stellarlink.sidebarCollapsed',
-        sidebarCollapsed ? '1' : '0',
-      );
+      localStorage.setItem("stellarlink.sidebarCollapsed", sidebarCollapsed ? "1" : "0");
     } catch {
       // Non-critical UI preference; ignore storage errors.
     }
@@ -470,24 +411,21 @@ function App() {
       document.documentElement.style.fontSize = `${data.settings.fontSize}px`;
     }
     return () => {
-      document.documentElement.style.fontSize = '';
+      document.documentElement.style.fontSize = "";
     };
   }, [data?.settings?.fontSize]);
   const now = LoadedTime();
-  const memberTerm = data?.settings?.memberTerm || 'member';
-  const memberTermPlural = memberTerm.endsWith('s')
-    ? memberTerm
-    : `${memberTerm}s`;
-  const capitalize = (value) =>
-    value ? value.charAt(0).toUpperCase() + value.slice(1) : value;
+  const memberTerm = data?.settings?.memberTerm || "member";
+  const memberTermPlural = pluralizeTerm(memberTerm, "members");
+  const capitalize = (value) => (value ? value.charAt(0).toUpperCase() + value.slice(1) : value);
 
   const askConfirm = useCallback((options) => {
     return new Promise((resolve) => {
       if (confirmResolverRef.current) confirmResolverRef.current(false);
       confirmResolverRef.current = resolve;
       setConfirmRequest({
-        cancelLabel: 'Cancel',
-        confirmLabel: 'Confirm',
+        cancelLabel: "Cancel",
+        confirmLabel: "Confirm",
         danger: false,
         ...options,
       });
@@ -500,16 +438,10 @@ function App() {
     setConfirmRequest(null);
   }, []);
 
-  const handleConfirmCancel = useCallback(
-    () => resolveConfirm(false),
-    [resolveConfirm],
-  );
-  const handleConfirmAccept = useCallback(
-    () => resolveConfirm(true),
-    [resolveConfirm],
-  );
+  const handleConfirmCancel = useCallback(() => resolveConfirm(false), [resolveConfirm]);
+  const handleConfirmAccept = useCallback(() => resolveConfirm(true), [resolveConfirm]);
 
-  function showNotice(text, kind = 'success') {
+  function showNotice(text, kind = "success") {
     setNotice({ text, kind });
   }
 
@@ -517,7 +449,7 @@ function App() {
     if (!undoLastFromStore()) return;
     setSelectedMemberIds(new Set());
     setSelectedJournalIds(new Set());
-    showNotice('Undone.');
+    showNotice("Undone.");
   }
 
   function persistNow(snapshot) {
@@ -527,33 +459,33 @@ function App() {
       try {
         validateState(JSON.parse(saved));
       } catch (error) {
-        logError('persist-invalid', {
-          errorName: error?.constructor?.name ?? 'Error',
+        logError("persist-invalid", {
+          errorName: error?.constructor?.name ?? "Error",
         });
         setNotice({
-          text: `Could not save: ${error instanceof Error ? error.message : 'data is invalid.'}`,
-          kind: 'error',
+          text: `Could not save: ${error instanceof Error ? error.message : "data is invalid."}`,
+          kind: "error",
         });
         return;
       }
       localStorage.setItem(STORAGE_KEY, saved);
       LEGACY_STORAGE_KEYS.forEach((key) => localStorage.removeItem(key));
-      setLoadError('');
+      setLoadError("");
       setStorageBroken(false);
       if (notesPendingRef.current) {
         notesPendingRef.current = false;
-        setNotesSaveStatus('saved');
+        setNotesSaveStatus("saved");
       }
     } catch (error) {
-      logError('persist-failed', {
-        errorName: error?.constructor?.name ?? 'Error',
+      logError("persist-failed", {
+        errorName: error?.constructor?.name ?? "Error",
       });
       notesPendingRef.current = false;
-      setNotesSaveStatus('save failed');
+      setNotesSaveStatus("save failed");
       setStorageBroken(true);
       setNotice({
-        text: `Could not save local data: ${error instanceof Error ? error.message : 'storage unavailable'}. Your latest changes are still in this window — export a backup from Settings before closing.`,
-        kind: 'error',
+        text: `Could not save local data: ${error instanceof Error ? error.message : "storage unavailable"}. Your latest changes are still in this window — export a backup from Settings before closing.`,
+        kind: "error",
       });
     }
   }
@@ -579,18 +511,18 @@ function App() {
       }
     }
     function onVisibilityChange() {
-      if (document.visibilityState === 'hidden') flush();
+      if (document.visibilityState === "hidden") flush();
     }
-    window.addEventListener('beforeunload', flush);
-    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener("beforeunload", flush);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
-      window.removeEventListener('beforeunload', flush);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener("beforeunload", flush);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, []);
 
   useEffect(() => {
-    if (!notice || notice.kind === 'error') return;
+    if (!notice || notice.kind === "error") return;
     const timer = setTimeout(() => setNotice(null), 8000);
     return () => clearTimeout(timer);
   }, [notice]);
@@ -614,8 +546,7 @@ function App() {
   const visibleFrontEntries = useMemo(
     () =>
       frontOverview.entries.filter(
-        (entry) =>
-          frontMemberFilter === 'all' || entry.memberId === frontMemberFilter,
+        (entry) => frontMemberFilter === "all" || entry.memberId === frontMemberFilter,
       ),
     [frontOverview.entries, frontMemberFilter],
   );
@@ -631,17 +562,11 @@ function App() {
         .filter((entry) => entry.member),
     [data?.journals, memberById],
   );
-  const selectedMember = selectedMemberId
-    ? memberById.get(selectedMemberId)
-    : null;
+  const selectedMember = selectedMemberId ? memberById.get(selectedMemberId) : null;
   const selectedStats =
-    selectedMember && data
-      ? getMemberStats(data, selectedMember.id, now)
-      : null;
+    selectedMember && data ? getMemberStats(data, selectedMember.id, now) : null;
   const selectedOpenSession = selectedMember
-    ? (data?.frontingSessions ?? []).find(
-        (s) => s.memberId === selectedMember.id && !s.endedAt,
-      )
+    ? (data?.frontingSessions ?? []).find((s) => s.memberId === selectedMember.id && !s.endedAt)
     : null;
   const selectedJournal = selectedJournalId
     ? (data?.journals ?? []).find((journal) => journal.id === selectedJournalId)
@@ -657,11 +582,11 @@ function App() {
 
   function startApp() {
     try {
-      localStorage.setItem('stellarlink.started', 'yes');
+      localStorage.setItem("stellarlink.started", "yes");
     } catch (error) {
       showNotice(
-        `Could not save startup preference: ${error instanceof Error ? error.message : 'storage unavailable'}`,
-        'error',
+        `Could not save startup preference: ${error instanceof Error ? error.message : "storage unavailable"}`,
+        "error",
       );
     }
     setWelcome(false);
@@ -679,8 +604,7 @@ function App() {
         nextData = validateState(nextData);
       } catch (error) {
         nextData = null;
-        nextError =
-          error instanceof Error ? error.message : 'Unable to open local data.';
+        nextError = error instanceof Error ? error.message : "Unable to open local data.";
       }
     }
     setData(nextData);
@@ -691,7 +615,7 @@ function App() {
     const stamp = new Date().toISOString();
     setLastBackupAt(stamp);
     try {
-      localStorage.setItem('stellarlink.lastBackupAt', stamp);
+      localStorage.setItem("stellarlink.lastBackupAt", stamp);
     } catch {
       // The reminder is best-effort only.
     }
@@ -722,10 +646,7 @@ function App() {
   }
 
   function verifyAppPin(pin) {
-    return (
-      Boolean(appLock) &&
-      hashPin(normalizeLockSecret(pin), appLock.salt) === appLock.hash
-    );
+    return Boolean(appLock) && hashPin(normalizeLockSecret(pin), appLock.salt) === appLock.hash;
   }
 
   function closeOnboarding() {
@@ -758,24 +679,22 @@ function App() {
   }
 
   function openMemberFromPalette(memberId) {
-    const member = (dataRef.current?.members ?? []).find(
-      (item) => item.id === memberId,
-    );
+    const member = (dataRef.current?.members ?? []).find((item) => item.id === memberId);
     if (!member) return;
     pushNav({
-      screen: 'member',
+      screen: "member",
       memberId,
       journalId: null,
-      frontFilter: 'all',
+      frontFilter: "all",
     });
   }
 
   function openJournalFromPalette(journalId) {
     pushNav({
-      screen: 'journal-detail',
+      screen: "journal-detail",
       memberId: null,
       journalId,
-      frontFilter: 'all',
+      frontFilter: "all",
     });
   }
 
@@ -783,10 +702,10 @@ function App() {
     setJournalTagFilter(tag);
     setJournalPage(1);
     pushNav({
-      screen: 'journal',
+      screen: "journal",
       memberId: null,
       journalId: null,
-      frontFilter: 'all',
+      frontFilter: "all",
     });
   }
 
@@ -855,10 +774,10 @@ function App() {
 
   async function clearBrokenData() {
     const confirmed = await askConfirm({
-      title: 'Remove unreadable local data?',
+      title: "Remove unreadable local data?",
       message:
-        'Remove the unreadable local data and start with an empty system? This cannot be undone.',
-      confirmLabel: 'Remove local data',
+        "Remove the unreadable local data and start with an empty system? This cannot be undone.",
+      confirmLabel: "Remove local data",
       danger: true,
     });
     if (!confirmed) {
@@ -867,13 +786,13 @@ function App() {
     try {
       localStorage.removeItem(STORAGE_KEY);
       LEGACY_STORAGE_KEYS.forEach((key) => localStorage.removeItem(key));
-      localStorage.removeItem('stellarlink.started');
+      localStorage.removeItem("stellarlink.started");
       setData(createInitialState());
-      setLoadError('');
+      setLoadError("");
       setWelcome(true);
     } catch (error) {
       setLoadError(
-        `Could not clear local data: ${error instanceof Error ? error.message : 'storage unavailable'}`,
+        `Could not clear local data: ${error instanceof Error ? error.message : "storage unavailable"}`,
       );
     }
   }
@@ -892,13 +811,11 @@ function App() {
 
   function handleNotesEditing() {
     notesPendingRef.current = true;
-    setNotesSaveStatus('saving…');
+    setNotesSaveStatus("saving…");
   }
 
   function saveMemberNotes(memberId, notes) {
-    const currentMember = (dataRef.current?.members ?? []).find(
-      (member) => member.id === memberId,
-    );
+    const currentMember = (dataRef.current?.members ?? []).find((member) => member.id === memberId);
     if (!currentMember || currentMember.notes === notes) return;
     notesPendingRef.current = true;
     pushAndSet((current) => updateMemberNotes(current, memberId, notes));
@@ -907,19 +824,11 @@ function App() {
   function togglePinnedMember(member) {
     pushAndSet((current) => togglePinned(current, member.id));
     showNotice(
-      member.pinned
-        ? `${member.name} removed from pinned.`
-        : `${member.name} added to pinned.`,
+      member.pinned ? `${member.name} removed from pinned.` : `${member.name} added to pinned.`,
     );
   }
 
-  function saveFrontEntry(
-    memberIds,
-    startedAt,
-    endedAt,
-    entryId = null,
-    meta = {},
-  ) {
+  function saveFrontEntry(memberIds, startedAt, endedAt, entryId = null, meta = {}) {
     try {
       const current = dataRef.current ?? data;
       const next =
@@ -928,7 +837,7 @@ function App() {
               memberId: memberIds[0],
               startedAt,
               endedAt,
-              note: meta.note ?? '',
+              note: meta.note ?? "",
               tags: meta.tags ?? [],
               approximate: meta.approximate === true,
             })
@@ -936,33 +845,26 @@ function App() {
       validateState(next);
       pushAndSet(next);
       if (entryId === null) {
-        showNotice(
-          endedAt
-            ? 'Past fronting session added.'
-            : 'Fronting session started.',
-        );
+        showNotice(endedAt ? "Past fronting session added." : "Fronting session started.");
       }
       setModal(null);
       setEditingFrontId(null);
     } catch (error) {
-      showNotice(
-        error instanceof Error ? error.message : 'Could not save front entry.',
-        'error',
-      );
+      showNotice(error instanceof Error ? error.message : "Could not save front entry.", "error");
     }
   }
 
   async function removeFrontEntry(sessionId) {
     const confirmed = await askConfirm({
-      title: 'Delete front entry?',
+      title: "Delete front entry?",
       message:
-        'Delete this fronting session from the timeline? You can undo this right away with undo, until you close the app.',
-      confirmLabel: 'Delete entry',
+        "Delete this fronting session from the timeline? You can undo this right away with undo, until you close the app.",
+      confirmLabel: "Delete entry",
       danger: true,
     });
     if (!confirmed) return;
     pushAndSet((current) => deleteFrontEntry(current, sessionId));
-    showNotice('Front entry deleted.');
+    showNotice("Front entry deleted.");
   }
 
   function toggleFrontMerge(entry) {
@@ -980,21 +882,18 @@ function App() {
       .flatMap((group) => group.sessionIds ?? [group.id]);
     if (ids.length < 2) return;
     const confirmed = await askConfirm({
-      title: 'Merge sessions?',
+      title: "Merge sessions?",
       message:
-        'The selected sessions will be combined into one session spanning the earliest start to the latest end. Members, notes, and tags are combined. You can undo this right away with undo, until you close the app.',
-      confirmLabel: 'Merge sessions',
+        "The selected sessions will be combined into one session spanning the earliest start to the latest end. Members, notes, and tags are combined. You can undo this right away with undo, until you close the app.",
+      confirmLabel: "Merge sessions",
     });
     if (!confirmed) return;
     try {
       pushAndSet((current) => mergeFrontEntries(current, ids));
       setFrontMergeSelection(new Set());
-      showNotice('Sessions merged.');
+      showNotice("Sessions merged.");
     } catch (error) {
-      showNotice(
-        error instanceof Error ? error.message : 'Could not merge sessions.',
-        'error',
-      );
+      showNotice(error instanceof Error ? error.message : "Could not merge sessions.", "error");
     }
   }
 
@@ -1004,27 +903,24 @@ function App() {
     pushAndSet(next);
     setModal(null);
     setEditingFrontId(null);
-    showNotice('Front session split.');
+    showNotice("Front session split.");
   }
 
   function makeFrontPrimary(entry, memberId) {
     pushAndSet((current) => setPrimaryFronter(current, entry.id, memberId));
-    const member = (dataRef.current?.members ?? []).find(
-      (item) => item.id === memberId,
-    );
-    showNotice(`${member?.name ?? 'Member'} is now the primary fronter.`);
+    const member = (dataRef.current?.members ?? []).find((item) => item.id === memberId);
+    showNotice(`${member?.name ?? "Member"} is now the primary fronter.`);
   }
 
   async function endFronting() {
     const confirmed = await askConfirm({
-      title: 'End fronting?',
-      message:
-        'End fronting for everyone who is fronting? Open sessions will be closed now.',
-      confirmLabel: 'End fronting',
+      title: "End fronting?",
+      message: "End fronting for everyone who is fronting? Open sessions will be closed now.",
+      confirmLabel: "End fronting",
     });
     if (!confirmed) return;
     pushAndSet((current) => reconcileFronting(current, []));
-    showNotice('Fronting ended.');
+    showNotice("Fronting ended.");
   }
 
   function applyFrontingChange(updater, message) {
@@ -1037,9 +933,7 @@ function App() {
       (item) => item.id === memberId && !item.deletedAt,
     );
     if (!member) return;
-    const isFronting = (dataRef.current?.frontingMemberIds ?? []).includes(
-      memberId,
-    );
+    const isFronting = (dataRef.current?.frontingMemberIds ?? []).includes(memberId);
     if (isFronting) {
       applyFrontingChange(
         (current) => removeFront(current, memberId),
@@ -1053,7 +947,7 @@ function App() {
     );
   }
 
-  function saveJournal(authorIds, notes, tags, title = '', timestamp) {
+  function saveJournal(authorIds, notes, tags, title = "", timestamp) {
     const wasEditing = editingJournalId;
     const base = dataRef.current ?? data;
     try {
@@ -1084,12 +978,9 @@ function App() {
       pushAndSet(next);
       setModal(null);
       setEditingJournalId(null);
-      if (!wasEditing) showNotice('Journal entry saved on this device.');
+      if (!wasEditing) showNotice("Journal entry saved on this device.");
     } catch (error) {
-      showNotice(
-        error instanceof Error ? error.message : 'Could not save journal.',
-        'error',
-      );
+      showNotice(error instanceof Error ? error.message : "Could not save journal.", "error");
       throw error;
     }
   }
@@ -1108,36 +999,33 @@ function App() {
         showNotice(`${member.name} was added and is fronting.`);
       }
     } catch (error) {
-      showNotice(
-        error instanceof Error ? error.message : 'Could not add member.',
-        'error',
-      );
+      showNotice(error instanceof Error ? error.message : "Could not add member.", "error");
       throw error;
     }
   }
 
   function editJournal(journal) {
     setEditingJournalId(journal.id);
-    setModal('journal');
+    setModal("journal");
   }
 
   function filterJournalsByTag(tag) {
     setJournalTagFilter(tag);
     setJournalPage(1);
     pushNav({
-      screen: 'journal',
+      screen: "journal",
       memberId: null,
       journalId: null,
-      frontFilter: 'all',
+      frontFilter: "all",
     });
   }
 
   async function deleteJournal(journalId) {
     const confirmed = await askConfirm({
-      title: 'Delete journal entry?',
+      title: "Delete journal entry?",
       message:
-        'Delete this journal entry? You can undo it right away with undo, until you close the app.',
-      confirmLabel: 'Delete entry',
+        "Delete this journal entry? You can undo it right away with undo, until you close the app.",
+      confirmLabel: "Delete entry",
       danger: true,
     });
     if (!confirmed) return;
@@ -1145,32 +1033,32 @@ function App() {
       ...current,
       journals: current.journals.filter((journal) => journal.id !== journalId),
     }));
-    if (screen === 'journal-detail') goBack();
-    showNotice('Journal entry deleted.');
+    if (screen === "journal-detail") goBack();
+    showNotice("Journal entry deleted.");
   }
 
   async function archiveMember(member) {
     const confirmed = await askConfirm({
-      title: 'Archive member?',
+      title: "Archive member?",
       message: `Move ${member.name} to archived members? You can restore them later from Settings.`,
-      confirmLabel: 'Archive member',
+      confirmLabel: "Archive member",
     });
     if (!confirmed) return;
     pushAndSet((current) => applyArchiveMember(current, member.id));
     pushNav({
-      screen: 'members',
+      screen: "members",
       memberId: null,
       journalId: null,
-      frontFilter: 'all',
+      frontFilter: "all",
     });
     showNotice(`${member.name} was archived.`);
   }
 
   async function softDeleteSelectedMember(member) {
     const confirmed = await askConfirm({
-      title: 'Delete member?',
+      title: "Delete member?",
       message: `Move ${member.name} to recently deleted? You can restore them later from Settings.`,
-      confirmLabel: 'Delete member',
+      confirmLabel: "Delete member",
       danger: true,
     });
     if (!confirmed) {
@@ -1178,59 +1066,53 @@ function App() {
     }
     pushAndSet((current) => softDeleteMember(current, member.id));
     pushNav({
-      screen: 'members',
+      screen: "members",
       memberId: null,
       journalId: null,
-      frontFilter: 'all',
+      frontFilter: "all",
     });
     showNotice(`${member.name} was moved to recently deleted.`);
   }
 
   function restoreMember(memberId) {
     pushAndSet((current) => applyRestoreArchivedMember(current, memberId));
-    showNotice('Member restored.');
+    showNotice("Member restored.");
   }
 
   function restoreDeleted(memberId) {
     pushAndSet((current) => restoreDeletedMember(current, memberId));
-    showNotice('Member restored from recently deleted.');
+    showNotice("Member restored from recently deleted.");
   }
 
   async function permanentlyDeleteArchivedMember(memberId) {
-    const member = (data?.archivedMembers ?? []).find(
-      (item) => item.id === memberId,
-    );
+    const member = (data?.archivedMembers ?? []).find((item) => item.id === memberId);
     const confirmed = await askConfirm({
-      title: 'Delete permanently?',
-      message: `Permanently delete ${member?.name ?? 'this archived member'}? Their logs and journal entries are deleted too, and other journal entries lose any link to them. Undo can bring it back until you close the app.`,
-      confirmLabel: 'Delete permanently',
+      title: "Delete permanently?",
+      message: `Permanently delete ${member?.name ?? "this archived member"}? Their logs and journal entries are deleted too, and other journal entries lose any link to them. Undo can bring it back until you close the app.`,
+      confirmLabel: "Delete permanently",
       danger: true,
     });
     if (!confirmed) return;
     pushAndSet((current) => permanentlyDeleteMember(current, memberId));
-    showNotice('Archived member permanently deleted.');
+    showNotice("Archived member permanently deleted.");
   }
 
   async function permanentlyDeleteDeletedMember(member) {
     const confirmed = await askConfirm({
-      title: 'Delete permanently?',
+      title: "Delete permanently?",
       message: `Permanently delete ${member.name}? Their logs and journal entries are deleted too, and other journal entries lose any link to them. Undo can bring it back until you close the app.`,
-      confirmLabel: 'Delete permanently',
+      confirmLabel: "Delete permanently",
       danger: true,
     });
     if (!confirmed) {
       return;
     }
     pushAndSet((current) => permanentlyDeleteMember(current, member.id));
-    showNotice('Member permanently deleted.');
+    showNotice("Member permanently deleted.");
   }
 
   function saveProfile(memberId, updates) {
-    const nextState = updateMemberProfile(
-      dataRef.current ?? data,
-      memberId,
-      updates,
-    );
+    const nextState = updateMemberProfile(dataRef.current ?? data, memberId, updates);
     validateState(nextState);
     pushAndSet(nextState);
     setModal(null);
@@ -1245,18 +1127,23 @@ function App() {
         symbolColor: template.symbolColor,
         appearance: template.appearance,
       });
-      const nextState = saveProfileTemplate(base, created);
+      const withId = template.id ? { ...created, id: template.id } : created;
+      const nextState = saveProfileTemplate(base, withId);
       validateState(nextState);
       pushAndSet(nextState);
-      showNotice(`Template "${created.name}" saved.`);
-      return created;
-    } catch (error) {
       showNotice(
-        error instanceof Error ? error.message : 'Could not save template.',
-        'error',
+        template.id ? `Template "${withId.name}" updated.` : `Template "${withId.name}" saved.`,
       );
+      return withId;
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : "Could not save template.", "error");
       return null;
     }
+  }
+
+  function saveTemplateFromEditor(template) {
+    const saved = saveNewProfileTemplate(template);
+    if (saved) setTemplateEditor(null);
   }
 
   function removeProfileTemplate(templateId) {
@@ -1265,31 +1152,48 @@ function App() {
       const nextState = deleteProfileTemplate(base, templateId);
       validateState(nextState);
       pushAndSet(nextState);
-      showNotice('Template deleted.');
+      showNotice("Template deleted.");
     } catch (error) {
-      showNotice(
-        error instanceof Error ? error.message : 'Could not delete template.',
-        'error',
-      );
+      showNotice(error instanceof Error ? error.message : "Could not delete template.", "error");
     }
   }
 
-  const profileTemplates = useMemo(
-    () => listProfileTemplates(data),
-    [data?.profileTemplates],
-  );
+  function addCustomField(label) {
+    const nextState = addSystemField(dataRef.current ?? data, label);
+    validateState(nextState);
+    pushAndSet(nextState);
+    showNotice(`Field "${label}" added. Fill it in on any member's profile.`);
+  }
+
+  function updateCustomField(fieldId, updates) {
+    try {
+      const nextState = updateSystemField(dataRef.current ?? data, fieldId, updates);
+      validateState(nextState);
+      burstAndSet(`systemField-${fieldId}`, nextState);
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : "Could not update field.", "error");
+    }
+  }
+
+  function removeCustomField(fieldId) {
+    const base = dataRef.current ?? data;
+    const field = (base.systemFields ?? []).find((item) => item.id === fieldId);
+    const nextState = deleteSystemField(base, fieldId);
+    validateState(nextState);
+    pushAndSet(nextState);
+    showNotice(field ? `Field "${field.label}" removed from all members.` : "Field removed.");
+  }
+
+  const profileTemplates = useMemo(() => listProfileTemplates(data), [data?.profileTemplates]);
 
   function changeSystemMap(updater) {
     const base = dataRef.current ?? data;
     try {
       const nextState = updater(base);
       validateState(nextState);
-      burstAndSet('systemMap', nextState);
+      burstAndSet("systemMap", nextState);
     } catch (error) {
-      showNotice(
-        error instanceof Error ? error.message : 'Could not update the map.',
-        'error',
-      );
+      showNotice(error instanceof Error ? error.message : "Could not update the map.", "error");
     }
   }
 
@@ -1298,39 +1202,13 @@ function App() {
       changeSystemMap((state) => addMemberLink(state, from, to, label)),
     onUpdateLink: (linkId, label) =>
       changeSystemMap((state) => updateMemberLink(state, linkId, label)),
-    onRemoveLink: (linkId) =>
-      changeSystemMap((state) => removeMemberLink(state, linkId)),
+    onRemoveLink: (linkId) => changeSystemMap((state) => removeMemberLink(state, linkId)),
     onMoveNode: (memberId, x, y) =>
       changeSystemMap((state) => setMapNodePosition(state, memberId, x, y)),
   };
 
-  function openRecolor(member) {
-    setRecolorDraft(member.color);
-    setRecolorMemberId(member.id);
-  }
-
-  function applyMemberColor(member, color) {
-    try {
-      const nextState = updateMemberProfile(
-        dataRef.current ?? data,
-        member.id,
-        {
-          color,
-        },
-      );
-      validateState(nextState);
-      pushAndSet(nextState);
-      setRecolorMemberId(null);
-    } catch (error) {
-      showNotice(
-        error instanceof Error ? error.message : 'Could not update color.',
-        'error',
-      );
-    }
-  }
-
   function updateSystemProfile(updates) {
-    burstAndSet('systemProfile', (current) => ({
+    burstAndSet("systemProfile", (current) => ({
       ...current,
       systemProfile: { ...current.systemProfile, ...updates },
     }));
@@ -1338,10 +1216,10 @@ function App() {
 
   async function exportData() {
     const confirmed = await askConfirm({
-      title: 'Export a backup?',
+      title: "Export a backup?",
       message:
-        'This creates a plaintext backup file containing member names, notes, and journal entries, plus your settings. Anyone who can open the file can read it. Keep backups private, and store them somewhere safe.',
-      confirmLabel: 'Export a backup',
+        "This creates a plaintext backup file containing member names, notes, and journal entries, plus your settings. Anyone who can open the file can read it. Keep backups private, and store them somewhere safe.",
+      confirmLabel: "Export a backup",
     });
     if (!confirmed) {
       return;
@@ -1350,26 +1228,26 @@ function App() {
       const json = JSON.stringify(
         buildBackupPayload(data, {
           appVersion: APP_VERSION,
-          platform: 'desktop',
+          platform: "desktop",
         }),
         null,
         2,
       );
       if (!json || json.length < 10) {
-        throw new Error('The backup came out empty, so nothing was saved.');
+        throw new Error("The backup came out empty, so nothing was saved.");
       }
       // NOTE: do not use window.showSaveFilePicker here — in Electron its
       // createWritable().write(blob) silently produces empty files. The
       // anchor download + main-process will-download dialog is reliable.
-      const file = new Blob([json], { type: 'application/json' });
+      const file = new Blob([json], { type: "application/json" });
       const fileName = `stellarlink-backup-${new Date().toISOString().slice(0, 10)}.json`;
       downloadBlob(file, fileName);
       recordBackup();
-      showNotice('A backup was saved to your device.');
+      showNotice("A backup was saved to your device.");
     } catch (error) {
       showNotice(
-        `Could not export backup: ${error instanceof Error ? error.message : 'unknown error'}`,
-        'error',
+        `Could not export backup: ${error instanceof Error ? error.message : "unknown error"}`,
+        "error",
       );
     }
   }
@@ -1379,20 +1257,20 @@ function App() {
       const json = JSON.stringify(
         buildDiagnostics(data, {
           appVersion: APP_VERSION,
-          platform: 'desktop',
+          platform: "desktop",
         }),
         null,
         2,
       );
       downloadBlob(
-        new Blob([json], { type: 'application/json' }),
+        new Blob([json], { type: "application/json" }),
         `stellarlink-diagnostics-${new Date().toISOString().slice(0, 10)}.json`,
       );
-      showNotice('Diagnostics file saved. It contains no names or notes.');
+      showNotice("Diagnostics file saved. It contains no names or notes.");
     } catch (error) {
       showNotice(
-        `Could not export diagnostics: ${error instanceof Error ? error.message : 'unknown error'}`,
-        'error',
+        `Could not export diagnostics: ${error instanceof Error ? error.message : "unknown error"}`,
+        "error",
       );
     }
   }
@@ -1400,37 +1278,38 @@ function App() {
   async function exportMember(member, format) {
     try {
       const slug =
-        (member.name || 'member')
+        (member.name || "member")
           .trim()
           .toLowerCase()
-          .replace(/[^a-z0-9]+/g, '-')
-          .replace(/^-|-$/g, '') || 'member';
-      if (format === 'image') {
-        const blob = await drawMemberCardImage(member);
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-|-$/g, "") || "member";
+      const fields = data.systemFields ?? [];
+      if (format === "image") {
+        const blob = await drawMemberCardImage(member, fields);
         downloadBlob(blob, `${slug}-member-card.png`);
-        showNotice('Member card image saved.');
+        showNotice("Member card image saved.");
       } else {
         downloadBlob(
-          new Blob([memberCardText(member)], {
-            type: 'text/plain;charset=utf-8',
+          new Blob([memberCardText(member, fields)], {
+            type: "text/plain;charset=utf-8",
           }),
           `${slug}-member-card.txt`,
         );
-        showNotice('Member card text saved.');
+        showNotice("Member card text saved.");
       }
     } catch (error) {
       showNotice(
         error instanceof Error
           ? `Could not export member card: ${error.message}`
-          : 'Could not export member card.',
-        'error',
+          : "Could not export member card.",
+        "error",
       );
     }
   }
 
   async function importData(event) {
     const file = event.target.files?.[0];
-    event.target.value = '';
+    event.target.value = "";
     if (!file) return;
     try {
       if (file.size > MAX_BACKUP_BYTES) {
@@ -1442,48 +1321,43 @@ function App() {
       const simplyPlural = isSimplyPluralExport(rawImported)
         ? convertSimplyPluralExport(rawImported)
         : null;
-      const checksumOk = simplyPlural
-        ? null
-        : verifyBackupChecksum(rawImported);
+      const checksumOk = simplyPlural ? null : verifyBackupChecksum(rawImported);
       if (checksumOk === false) {
         throw new Error(
-          'This backup\u2019s integrity check failed \u2014 the file may have been altered or corrupted. Import cancelled.',
+          "This backup\u2019s integrity check failed \u2014 the file may have been altered or corrupted. Import cancelled.",
         );
       }
       const imported = simplyPlural ?? validateState(migrateState(rawImported));
       const backupMeta = rawImported?.backupMeta;
       const metaLine =
-        !simplyPlural && backupMeta && typeof backupMeta === 'object'
-          ? ` Exported ${backupMeta.exportedAt ?? rawImported.exportedAt ?? 'at an unknown time'} from Stellarlink ${backupMeta.appVersion || 'an older version'} (${backupMeta.platform || 'unknown platform'})${checksumOk ? '. Integrity check passed' : ''}.`
-          : '';
+        !simplyPlural && backupMeta && typeof backupMeta === "object"
+          ? ` Exported ${backupMeta.exportedAt ?? rawImported.exportedAt ?? "at an unknown time"} from Stellarlink ${backupMeta.appVersion || "an older version"} (${backupMeta.platform || "unknown platform"})${checksumOk ? ". Integrity check passed" : ""}.`
+          : "";
       const confirmed = await askConfirm({
-        title: simplyPlural ? 'Import from Simply Plural?' : 'Import a backup?',
+        title: simplyPlural ? "Import from Simply Plural?" : "Import a backup?",
         message: simplyPlural
           ? `This Simply Plural export contains ${imported.members.length} ${memberTermPlural} and ${imported.frontingSessions?.length ?? 0} fronting sessions. Importing replaces all current data on this device. Undo is available right away, until you close the app.`
           : `This backup contains ${imported.members.length} ${memberTermPlural}, ${imported.journals.length} journal entries and ${imported.frontingSessions?.length ?? 0} fronting sessions.${metaLine} Importing replaces all current data on this device. Undo is available right away, until you close the app.`,
-        confirmLabel: simplyPlural ? 'Import and replace' : 'Import a backup',
+        confirmLabel: simplyPlural ? "Import and replace" : "Import a backup",
         danger: true,
       });
       if (!confirmed) return;
       pushAndSet(imported);
       showNotice(
         simplyPlural
-          ? 'Simply Plural data imported on this device.'
-          : 'Backup imported on this device.',
+          ? "Simply Plural data imported on this device."
+          : "Backup imported on this device.",
       );
     } catch (error) {
-      showNotice(
-        error instanceof Error ? error.message : 'Could not import backup.',
-        'error',
-      );
+      showNotice(error instanceof Error ? error.message : "Could not import backup.", "error");
     }
   }
 
   async function clearData() {
     const confirmed = await askConfirm({
-      title: 'Clear local data?',
+      title: "Clear local data?",
       message: `Delete all ${memberTermPlural}, journal entries, archived and deleted ${memberTermPlural}, and reset your system profile from this device? Your appearance settings are kept. Undo is available right away, until you close the app.`,
-      confirmLabel: 'Clear local data',
+      confirmLabel: "Clear local data",
       danger: true,
     });
     if (!confirmed) {
@@ -1491,21 +1365,21 @@ function App() {
     }
     pushAndSet(createClearedState(data));
     pushNav({
-      screen: 'home',
+      screen: "home",
       memberId: null,
       journalId: null,
-      frontFilter: 'all',
+      frontFilter: "all",
     });
     setOnboardStep(null);
-    showNotice('Local data cleared.');
+    showNotice("Local data cleared.");
   }
 
   function openMember(memberId) {
     pushNav({
-      screen: 'member',
+      screen: "member",
       memberId,
       journalId: null,
-      frontFilter: 'all',
+      frontFilter: "all",
     });
   }
 
@@ -1515,36 +1389,36 @@ function App() {
       const target = event.target;
       const typing =
         target instanceof HTMLElement &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
           target.isContentEditable);
-      if (event.key === 'Escape') {
+      if (event.key === "Escape") {
         if (modal && !confirmRequest) {
-          if (modal === 'search' || modal === 'shortcuts') setModal(null);
+          if (modal === "search" || modal === "shortcuts") setModal(null);
         }
         return;
       }
       if (modal || onboardStep !== null || tutorialStep !== null) return;
       const mod = event.ctrlKey || event.metaKey;
-      if (mod && event.key.toLowerCase() === 'k') {
+      if (mod && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        setModal('search');
+        setModal("search");
         return;
       }
-      if (mod && event.key.toLowerCase() === 'z' && !event.shiftKey) {
+      if (mod && event.key.toLowerCase() === "z" && !event.shiftKey) {
         if (!typing) {
           event.preventDefault();
           undoLast();
         }
         return;
       }
-      if (event.altKey && event.key === 'ArrowLeft') {
+      if (event.altKey && event.key === "ArrowLeft") {
         event.preventDefault();
         goBack();
         return;
       }
-      if (event.altKey && event.key === 'ArrowRight') {
+      if (event.altKey && event.key === "ArrowRight") {
         event.preventDefault();
         goForward();
         return;
@@ -1552,48 +1426,43 @@ function App() {
       if (mod || event.altKey) return;
       if (typing) return;
       const key = event.key;
-      if (key === '?' || (key === '/' && event.shiftKey)) {
+      if (key === "?" || (key === "/" && event.shiftKey)) {
         event.preventDefault();
-        setModal('shortcuts');
-      } else if (key === 'n' || key === 'N') {
+        setModal("shortcuts");
+      } else if (key === "n" || key === "N") {
         event.preventDefault();
         setEditingJournalId(null);
-        setModal('journal');
-      } else if (key === 'm' || key === 'M') {
+        setModal("journal");
+      } else if (key === "m" || key === "M") {
         event.preventDefault();
-        setModal('member');
-      } else if (key === 'f' || key === 'F') {
+        setModal("member");
+      } else if (key === "f" || key === "F") {
         event.preventDefault();
         setEditingFrontId(null);
-        setFrontMode('live');
-        setModal('front');
-      } else if (key >= '1' && key <= '6') {
-        const targetScreen = [
-          'home',
-          'members',
-          'fronting',
-          'journal',
-          'map',
-          'settings',
-        ][Number(key) - 1];
+        setFrontMode("live");
+        setModal("front");
+      } else if (key >= "1" && key <= "6") {
+        const targetScreen = ["home", "members", "fronting", "journal", "map", "settings"][
+          Number(key) - 1
+        ];
         event.preventDefault();
         pushNav({
           screen: targetScreen,
           memberId: null,
           journalId: null,
-          frontFilter: 'all',
+          frontFilter: "all",
         });
       }
     }
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
   });
 
   useEffect(() => {
     const blocked = Boolean(
       modal || confirmRequest || onboardStep !== null || tutorialStep !== null,
     );
-    const els = document.querySelectorAll('.sidebar, .main-area, .mobile-nav');
+    const els = document.querySelectorAll(".sidebar, .main-area, .mobile-nav");
     els.forEach((el) => {
       el.inert = blocked;
     });
@@ -1608,16 +1477,16 @@ function App() {
       screen: nextScreen,
       memberId: null,
       journalId: null,
-      frontFilter: 'all',
+      frontFilter: "all",
     });
   }
 
   function openJournal(journalId) {
     pushNav({
-      screen: 'journal-detail',
+      screen: "journal-detail",
       memberId: null,
       journalId,
-      frontFilter: 'all',
+      frontFilter: "all",
     });
   }
 
@@ -1642,30 +1511,28 @@ function App() {
   async function runBulkMembers(action) {
     const ids = [...selectedMemberIds];
     if (ids.length === 0) return;
-    if (action === 'archive') {
+    if (action === "archive") {
       const confirmed = await askConfirm({
-        title: 'Archive members?',
+        title: "Archive members?",
         message: `Archive ${ids.length} selected members? You can restore them from Settings.`,
-        confirmLabel: 'Archive members',
+        confirmLabel: "Archive members",
       });
       if (!confirmed) return;
       pushAndSet(bulkArchiveMembers(data, ids));
       showNotice(`${ids.length} members archived.`);
-    } else if (action === 'delete') {
+    } else if (action === "delete") {
       const confirmed = await askConfirm({
-        title: 'Delete members?',
+        title: "Delete members?",
         message: `Move ${ids.length} selected members to recently deleted? You can restore them from Settings.`,
-        confirmLabel: 'Delete members',
+        confirmLabel: "Delete members",
         danger: true,
       });
       if (!confirmed) {
         return;
       }
       pushAndSet(bulkDeleteMembers(data, ids));
-      showNotice(
-        `${ids.length} ${memberTermPlural} moved to recently deleted.`,
-      );
-    } else if (action === 'pinned') {
+      showNotice(`${ids.length} ${memberTermPlural} moved to recently deleted.`);
+    } else if (action === "pinned") {
       let next = data;
       for (const id of ids) {
         const member = next.members.find((m) => m.id === id);
@@ -1681,11 +1548,11 @@ function App() {
   async function runBulkJournals(action) {
     const ids = [...selectedJournalIds];
     if (ids.length === 0) return;
-    if (action === 'delete') {
+    if (action === "delete") {
       const confirmed = await askConfirm({
-        title: 'Delete journal entries?',
+        title: "Delete journal entries?",
         message: `Delete ${ids.length} selected journal entries? You can undo right away, until you close the app.`,
-        confirmLabel: 'Delete entries',
+        confirmLabel: "Delete entries",
         danger: true,
       });
       if (!confirmed) {
@@ -1694,14 +1561,14 @@ function App() {
       pushAndSet(bulkDeleteJournals(data, ids));
       showNotice(`${ids.length} journal entries deleted.`);
       setJournalPage(1);
-    } else if (action === 'tag') {
+    } else if (action === "tag") {
       const tag = bulkTagName.trim();
       if (!tag) {
-        showNotice('Enter a tag to add.', 'error');
+        showNotice("Enter a tag to add.", "error");
         return;
       }
       pushAndSet(bulkAddTag(data, { journalIds: ids }, tag));
-      setBulkTagName('');
+      setBulkTagName("");
       showNotice(`Tag added to ${ids.length} entries.`);
     }
     setSelectedJournalIds(new Set());
@@ -1714,11 +1581,11 @@ function App() {
     const others = restIds
       .map((id) => memberById.get(id)?.name)
       .filter(Boolean)
-      .join(', ');
+      .join(", ");
     const confirmed = await askConfirm({
-      title: 'Merge duplicate members?',
+      title: "Merge duplicate members?",
       message: `Merge ${others} into ${keep?.name}? Their logs, journal entries, and fronting history move to ${keep?.name}.`,
-      confirmLabel: 'Merge members',
+      confirmLabel: "Merge members",
     });
     if (!confirmed) {
       return;
@@ -1736,41 +1603,38 @@ function App() {
         return { ...current, history: base };
       });
     }
-    showNotice('Duplicate members merged.');
+    showNotice("Duplicate members merged.");
   }
 
   function applyTagRename() {
     const from = tagName.trim();
     const to = tagNewName.trim();
     if (!from || !to) {
-      showNotice(
-        'Choose a tag and enter its new name or an existing tag to merge into.',
-        'error',
-      );
+      showNotice("Choose a tag and enter its new name or an existing tag to merge into.", "error");
       return;
     }
     pushAndSet(renameTag(data, from, to));
-    setTagName('');
-    setTagNewName('');
-    showNotice('Tag updated across journal entries.');
+    setTagName("");
+    setTagNewName("");
+    showNotice("Tag updated across journal entries.");
   }
 
   async function applyTagDelete() {
     const from = tagName.trim();
     if (!from) {
-      showNotice('Choose a tag to delete.', 'error');
+      showNotice("Choose a tag to delete.", "error");
       return;
     }
     const confirmed = await askConfirm({
-      title: 'Delete tag?',
+      title: "Delete tag?",
       message: `Remove the "${from}" tag from all entries? You can undo right away, until you close the app.`,
-      confirmLabel: 'Delete tag',
+      confirmLabel: "Delete tag",
       danger: true,
     });
     if (!confirmed) return;
     pushAndSet(deleteTag(data, from));
-    setTagName('');
-    showNotice('Tag deleted.');
+    setTagName("");
+    showNotice("Tag deleted.");
   }
 
   const visibleMembers = data
@@ -1786,9 +1650,7 @@ function App() {
   const duplicateGroups = data ? findDuplicateMembers(data) : [];
   const allTags = data ? listTags(data) : [];
   const deletedMembers = (data?.members ?? []).filter((m) => m.deletedAt);
-  const pinnedMembers = (data?.members ?? []).filter(
-    (m) => m.pinned && !m.deletedAt,
-  );
+  const pinnedMembers = (data?.members ?? []).filter((m) => m.pinned && !m.deletedAt);
   const checkIn = data ? getCheckInStatus(data, now) : null;
 
   const pagedJournals = useMemo(() => {
@@ -1798,14 +1660,7 @@ function App() {
     );
     const sorted = sortJournals(searched, memberById, journalSort);
     return paginate(sorted, journalPage, 10);
-  }, [
-    data,
-    journalQuery,
-    memberById,
-    journalSort,
-    journalPage,
-    journalTagFilter,
-  ]);
+  }, [data, journalQuery, memberById, journalSort, journalPage, journalTagFilter]);
   const visibleJournals = pagedJournals.items;
 
   if (loadError || !data) {
@@ -1813,10 +1668,10 @@ function App() {
       <main className="startup-recovery">
         <span className="brand-star">✦</span>
         <h1>Couldn't open your system data</h1>
-        <p role="alert">{loadError || 'Local data is not available.'}</p>
+        <p role="alert">{loadError || "Local data is not available."}</p>
         <p className="muted">
-          Your saved data has not been changed. Try again, or remove the
-          unreadable local data to start fresh.
+          Your saved data has not been changed. Try again, or remove the unreadable local data to
+          start fresh.
         </p>
         <div className="recovery-actions">
           <button className="primary-button" onClick={retryStartup}>
@@ -1841,7 +1696,7 @@ function App() {
     return (
       <AppLockScreen
         onUnlock={unlockWithPin}
-        systemName={data.systemProfile.name.trim() || 'Stellarlink'}
+        systemName={data.systemProfile.name.trim() || "Stellarlink"}
       />
     );
   }
@@ -1855,10 +1710,7 @@ function App() {
           <p>Plural system tracker</p>
           <div className="welcome-rule" />
           <small>Log · organize · understand</small>
-          <button
-            className="primary-button welcome-continue"
-            onClick={() => startApp()}
-          >
+          <button className="primary-button welcome-continue" onClick={() => startApp()}>
             Get started
           </button>
           <small className="welcome-foot">
@@ -1871,68 +1723,63 @@ function App() {
 
   const isLight = !data.settings.darkMode;
   const accentText = getReadableAccent(
-    data.settings.highContrast
-      ? isLight
-        ? '#000000'
-        : '#ffd23f'
-      : data.settings.accent,
+    data.settings.highContrast ? (isLight ? "#000000" : "#ffd23f") : data.settings.accent,
     isLight,
   );
   const greeting = getGreeting(data.settings, data.systemProfile.name, now);
   const activeScreenId =
-    screen === 'member'
-      ? 'members'
-      : screen === 'journal-detail'
-        ? 'journal'
-        : screen;
+    screen === "member" ? "members" : screen === "journal-detail" ? "journal" : screen;
 
   function startFrontSession(memberIds, startedAt, mode, meta = {}) {
     const base = dataRef.current ?? data;
     try {
       let next;
-      if (mode === 'live' && startedAt === undefined) {
+      if (mode === "replace" && startedAt === undefined) {
+        next = replaceFront(base, memberIds);
+      } else if (mode === "live" && startedAt === undefined) {
         const alreadyFronting = new Set(base.frontingMemberIds ?? []);
         const fresh = memberIds.filter((id) => !alreadyFronting.has(id));
-        next = fresh.length
-          ? createFrontEntry(base, fresh, undefined, '', meta)
-          : base;
+        next = fresh.length ? createFrontEntry(base, fresh, undefined, "", meta) : base;
       } else {
-        next = createFrontEntry(base, memberIds, startedAt, '', meta);
+        next = createFrontEntry(base, memberIds, startedAt, "", meta);
       }
       validateState(next);
       pushAndSet(next);
+      const liveMode = mode === "live" || mode === "replace";
       if (
-        mode !== 'live' ||
+        !liveMode ||
+        mode === "replace" ||
         memberIds.some((id) => !(base.frontingMemberIds ?? []).includes(id))
       ) {
         showNotice(
-          mode === 'live'
+          mode === "replace"
             ? memberIds.length === 1
-              ? `${memberById.get(memberIds[0])?.name ?? 'Member'} is now fronting.`
-              : 'Fronting session started.'
-            : 'Past fronting session added.',
+              ? `${memberById.get(memberIds[0])?.name ?? "Member"} is now the only one fronting.`
+              : "Fronting replaced."
+            : mode === "live"
+              ? memberIds.length === 1
+                ? `${memberById.get(memberIds[0])?.name ?? "Member"} is now fronting.`
+                : "Fronting session started."
+              : "Past fronting session added.",
         );
       }
       setModal(null);
     } catch (error) {
-      showNotice(
-        error instanceof Error ? error.message : 'Could not save front entry.',
-        'error',
-      );
+      showNotice(error instanceof Error ? error.message : "Could not save front entry.", "error");
     }
   }
 
   return (
     <div
-      className={`app-shell ${isLight ? 'light-theme' : ''} ${
-        data.settings.highContrast ? 'high-contrast' : ''
-      } ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}
+      className={`app-shell ${isLight ? "light-theme" : ""} ${
+        data.settings.highContrast ? "high-contrast" : ""
+      } ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}
       style={{
-        '--accent': data.settings.accent,
-        '--accent-soft': `${data.settings.accent}30`,
-        '--accent-text': accentText,
-        '--app-font-size': `${data.settings.fontSize}px`,
-        '--app-font-family': data.settings.fontChoice,
+        "--accent": data.settings.accent,
+        "--accent-soft": `${data.settings.accent}30`,
+        "--accent-text": accentText,
+        "--app-font-size": `${data.settings.fontSize}px`,
+        "--app-font-family": data.settings.fontChoice,
       }}
     >
       <ConfirmContext.Provider value={askConfirm}>
@@ -1943,7 +1790,7 @@ function App() {
           <div className="sidebar-head">
             <button
               className="brand-lockup"
-              onClick={() => navigate('home')}
+              onClick={() => navigate("home")}
               aria-label="Stellarlink home"
             >
               <span className="brand-star" aria-hidden="true">
@@ -1955,11 +1802,9 @@ function App() {
               type="button"
               className="icon-button sidebar-toggle"
               onClick={() => setSidebarCollapsed((value) => !value)}
-              aria-label={
-                sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'
-              }
+              aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
               aria-pressed={sidebarCollapsed}
-              title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
             >
               <Icon name="sidebar" size={18} />
             </button>
@@ -1968,9 +1813,9 @@ function App() {
           <nav className="side-nav" aria-label="Main navigation">
             {navigation.map(([id, icon, label]) => (
               <button
-                className={activeScreenId === id ? 'active' : ''}
+                className={activeScreenId === id ? "active" : ""}
                 key={id}
-                aria-current={activeScreenId === id ? 'page' : undefined}
+                aria-current={activeScreenId === id ? "page" : undefined}
                 aria-label={label}
                 title={sidebarCollapsed ? label : undefined}
                 onClick={() => navigate(id)}
@@ -1982,9 +1827,7 @@ function App() {
           </nav>
           <div className="sidebar-foot">
             <span className="privacy-dot" aria-hidden="true" />
-            <span className="sidebar-foot-label">
-              Stored only on this device
-            </span>
+            <span className="sidebar-foot-label">Stored only on this device</span>
           </div>
         </aside>
 
@@ -2015,7 +1858,7 @@ function App() {
             <button
               type="button"
               className="toolbar-search"
-              onClick={() => setModal('search')}
+              onClick={() => setModal("search")}
               aria-label="Search or jump to (Ctrl+K)"
             >
               <Icon name="search" size={18} />
@@ -2027,10 +1870,10 @@ function App() {
               className="icon-button"
               onClick={() =>
                 pushNav({
-                  screen: 'fronting',
+                  screen: "fronting",
                   memberId: null,
                   journalId: null,
-                  frontFilter: 'all',
+                  frontFilter: "all",
                 })
               }
               aria-label="Open front timeline"
@@ -2040,7 +1883,7 @@ function App() {
             </button>
           </div>
 
-          {notice?.kind === 'error' && (
+          {notice?.kind === "error" && (
             <div className="notice notice-error" role="alert">
               <span>{notice.text}</span>
               <button
@@ -2069,7 +1912,7 @@ function App() {
             </div>
           )}
 
-          {screen === 'home' && (
+          {screen === "home" && (
             <>
               <Header
                 title={
@@ -2080,11 +1923,7 @@ function App() {
                   </>
                 }
               />
-              <HomeDashboard
-                layout={homeLayout}
-                onLayoutChange={setHomeLayout}
-                showToolbar={data.members.length > 0}
-              >
+              <HomeDashboard>
                 {data.members.length === 0 ? (
                   <section className="overview-card first-run-card">
                     <div className="overview-icon" aria-hidden="true">
@@ -2093,8 +1932,8 @@ function App() {
                     <div className="first-run-copy">
                       <h2>Your system space is ready</h2>
                       <p className="muted">
-                        Add your first {memberTerm} to get started. Journal
-                        entries and fronting sessions will show up here.
+                        Add your first {memberTerm} to get started. Journal entries and fronting
+                        sessions will show up here.
                       </p>
                       <div className="first-run-actions">
                         <button
@@ -2108,99 +1947,51 @@ function App() {
                     </div>
                   </section>
                 ) : (
-                  <>
-                    <HomeSlot id="overview">
-                      <section className="overview-card">
-                        {data.systemProfile.avatarUrl ? (
-                          <img
-                            className="system-avatar"
-                            src={data.systemProfile.avatarUrl}
-                            alt=""
-                            style={{
-                              borderColor:
-                                data.systemProfile.color ||
-                                data.settings.accent,
-                            }}
-                          />
-                        ) : (
-                          <div
-                            className="overview-icon"
-                            aria-hidden="true"
-                            style={{ color: data.systemProfile.color }}
-                          >
-                            ✦
-                          </div>
-                        )}
-                        <div>
-                          <strong>{data.members.length}</strong>
-                          <span>{memberTermPlural} in your system</span>
-                          {(data.systemProfile.name.trim() ||
-                            data.systemProfile.tag.trim()) && (
-                            <small className="system-home-line">
-                              {data.systemProfile.name.trim()}
-                              {data.systemProfile.tag.trim()
-                                ? ` · ${data.systemProfile.tag.trim()}`
-                                : ''}
-                            </small>
-                          )}
-                        </div>
-                      </section>
-                    </HomeSlot>
-                    <HomeSlot id="currentFront">
-                      <section
-                        className="overview-card current-front-card"
-                        aria-labelledby="current-front-heading"
-                      >
-                        <div className="current-front">
-                          <strong id="current-front-heading">
-                            Current front
-                          </strong>
-                          {frontingMembers.length > 0 ? (
-                            <div className="fronting-list">
-                              {frontOverview.ongoing.map((entry) => (
-                                <div
-                                  className="fronting-row"
-                                  key={entry.memberId}
-                                >
-                                  <Avatar member={entry.member} />
-                                  <span>
-                                    <strong>{entry.member.name}</strong>
-                                    <small>
-                                      {entry.startedAt
-                                        ? `since ${formatDate(entry.startedAt)} · ${formatTime(entry.startedAt)} · ${formatDuration(entry.durationMs)}`
-                                        : 'fronting'}
-                                    </small>
-                                  </span>
-                                  <button
-                                    type="button"
-                                    className="icon-button"
-                                    aria-label={`Stop ${entry.member.name} fronting`}
-                                    title={`Stop ${entry.member.name} fronting`}
-                                    onClick={() =>
-                                      changeFrontingMember(entry.memberId)
-                                    }
-                                  >
-                                    <Icon name="stop" size={14} />
-                                  </button>
-                                </div>
-                              ))}
+                  <section
+                    className="overview-card current-front-card"
+                    aria-labelledby="current-front-heading"
+                  >
+                    <div className="current-front">
+                      <strong id="current-front-heading">Current front</strong>
+                      {frontingMembers.length > 0 ? (
+                        <div className="fronting-list">
+                          {frontOverview.ongoing.map((entry) => (
+                            <div className="fronting-row" key={entry.memberId}>
+                              <Avatar member={entry.member} />
+                              <span>
+                                <strong>{entry.member.name}</strong>
+                                <small>
+                                  {entry.startedAt
+                                    ? `since ${formatDate(entry.startedAt)} · ${formatTime(entry.startedAt)} · ${formatDuration(entry.durationMs)}`
+                                    : "fronting"}
+                                </small>
+                              </span>
+                              <button
+                                type="button"
+                                className="icon-button"
+                                aria-label={`Stop ${entry.member.name} fronting`}
+                                title={`Stop ${entry.member.name} fronting`}
+                                onClick={() => changeFrontingMember(entry.memberId)}
+                              >
+                                <Icon name="stop" size={14} />
+                              </button>
                             </div>
-                          ) : (
-                            <span>No one is fronting right now</span>
-                          )}
-                          {frontingMembers.length > 0 && (
-                            <button
-                              type="button"
-                              className="inline-link front-end-link"
-                              onClick={endFronting}
-                            >
-                              End all fronting
-                            </button>
-                          )}
+                          ))}
                         </div>
-                      </section>
-                    </HomeSlot>
-                  </>
+                      ) : (
+                        <span>No one is fronting right now</span>
+                      )}
+                      {frontingMembers.length > 0 && (
+                        <button
+                          type="button"
+                          className="inline-link front-end-link"
+                          onClick={endFronting}
+                        >
+                          End all fronting
+                        </button>
+                      )}
+                    </div>
+                  </section>
                 )}
                 {checkIn?.due && (
                   <section className="checkin-banner">
@@ -2209,14 +2000,14 @@ function App() {
                       <span>
                         {checkIn.lastActivityAt
                           ? `Last activity ${formatDate(checkIn.lastActivityAt)} · ${formatTime(checkIn.lastActivityAt)}.`
-                          : 'No activity recorded yet.'}
+                          : "No activity recorded yet."}
                       </span>
                     </div>
                     <div className="checkin-actions">
                       <button
                         type="button"
                         className="pill-button"
-                        onClick={() => setModal('journal')}
+                        onClick={() => setModal("journal")}
                       >
                         Write journal entry
                       </button>
@@ -2225,7 +2016,7 @@ function App() {
                         className="text-button"
                         onClick={() => {
                           pushAndSet((current) => dismissCheckIn(current));
-                          showNotice('Check-in reminder reset for next time.');
+                          showNotice("Check-in reminder reset for next time.");
                         }}
                       >
                         Dismiss
@@ -2234,145 +2025,165 @@ function App() {
                   </section>
                 )}
                 {pinnedMembers.length > 0 && (
-                  <HomeSlot id="pinned">
-                    <section className="content-section">
-                      <h2>Pinned</h2>
-                      <div className="pinned-chips">
+                  <section className="content-section home-pinned-section">
+                    <div className="section-heading">
+                      <div className="home-pinned-title">
+                        <h2>Pinned</h2>
+                        <button
+                          type="button"
+                          className={`toggle ${data.settings.showPinnedOnHome ? "on" : ""}`}
+                          role="switch"
+                          aria-checked={data.settings.showPinnedOnHome !== false}
+                          aria-label="Show pinned members on home"
+                          title={
+                            data.settings.showPinnedOnHome !== false
+                              ? "Hide pinned members on home"
+                              : "Show pinned members on home"
+                          }
+                          onClick={() =>
+                            burstAndSet("showPinnedOnHome", (current) => ({
+                              ...current,
+                              settings: {
+                                ...current.settings,
+                                showPinnedOnHome: current.settings.showPinnedOnHome === false,
+                              },
+                            }))
+                          }
+                        >
+                          <i />
+                        </button>
+                      </div>
+                    </div>
+                    {data.settings.showPinnedOnHome !== false && (
+                      <div className="pinned-cards">
                         {pinnedMembers.map((member) => (
                           <button
                             key={member.id}
                             type="button"
-                            className="pill-button"
+                            className="pinned-card pinned-card-button"
+                            style={{ "--member-color": member.color }}
                             onClick={() => openMember(member.id)}
                           >
-                            <Icon name="pin" size={14} /> {member.name}
+                            <Avatar member={member} />
+                            <span className="pinned-card-copy">
+                              <strong>{member.name}</strong>
+                              {member.pronouns && <small>{member.pronouns}</small>}
+                            </span>
                           </button>
                         ))}
                       </div>
-                    </section>
-                  </HomeSlot>
+                    )}
+                  </section>
                 )}
                 {data.members.length > 0 && (
-                  <HomeSlot id="shortcuts">
-                    <section className="content-section">
-                      <h2>Shortcuts</h2>
-                      <div className="action-grid">
-                        <button
-                          type="button"
-                          className="action-tile"
-                          onClick={() => {
-                            setEditingFrontId(null);
-                            setFrontMode('live');
-                            setModal('front');
-                          }}
-                        >
-                          <Icon name="play" size={22} />
-                          Start fronting
-                        </button>
-                        <button
-                          type="button"
-                          className="action-tile"
-                          onClick={() => navigate('fronting')}
-                        >
-                          <Icon name="fronts" size={22} />
-                          Front timeline
-                        </button>
-                        <button
-                          type="button"
-                          className="action-tile"
-                          onClick={() => setModal('journal')}
-                        >
-                          <Icon name="pencil" size={22} />
-                          Write journal entry
-                        </button>
-                        <button
-                          type="button"
-                          className="action-tile"
-                          onClick={() =>
-                            pushNav({
-                              screen: 'members',
-                              memberId: null,
-                              journalId: null,
-                              frontFilter: 'all',
-                            })
-                          }
-                        >
-                          <Icon name="members" size={22} />
-                          View {memberTermPlural}
-                        </button>
-                      </div>
-                    </section>
-                  </HomeSlot>
+                  <section className="content-section">
+                    <div className="action-grid">
+                      <button
+                        type="button"
+                        className="action-tile"
+                        onClick={() => {
+                          setEditingFrontId(null);
+                          setFrontMode("live");
+                          setModal("front");
+                        }}
+                      >
+                        <Icon name="play" size={22} />
+                        Start fronting
+                      </button>
+                      <button
+                        type="button"
+                        className="action-tile"
+                        onClick={() => navigate("fronting")}
+                      >
+                        <Icon name="fronts" size={22} />
+                        Front timeline
+                      </button>
+                      <button
+                        type="button"
+                        className="action-tile"
+                        onClick={() => setModal("journal")}
+                      >
+                        <Icon name="pencil" size={22} />
+                        Write journal entry
+                      </button>
+                      <button
+                        type="button"
+                        className="action-tile"
+                        onClick={() =>
+                          pushNav({
+                            screen: "members",
+                            memberId: null,
+                            journalId: null,
+                            frontFilter: "all",
+                          })
+                        }
+                      >
+                        <Icon name="members" size={22} />
+                        View {memberTermPlural}
+                      </button>
+                    </div>
+                  </section>
                 )}
                 {data.members.length > 0 && (
-                  <HomeSlot id="recentJournals">
-                    <section className="content-section">
-                      <div className="section-heading">
-                        <h2>Recent journal entries</h2>
-                        <button
-                          type="button"
-                          className="inline-link"
-                          onClick={() =>
-                            pushNav({
-                              screen: 'journal',
-                              memberId: null,
-                              journalId: null,
-                              frontFilter: 'all',
-                            })
-                          }
-                        >
-                          View all
-                        </button>
-                      </div>
-                      {recentJournals.length > 0 ? (
-                        <div className="log-list">
-                          {recentJournals.map((entry) => (
-                            <article
-                              className="log-card"
-                              key={entry.journal.id}
+                  <section className="content-section">
+                    <div className="section-heading">
+                      <h2>Recent journal entries</h2>
+                      <button
+                        type="button"
+                        className="inline-link"
+                        onClick={() =>
+                          pushNav({
+                            screen: "journal",
+                            memberId: null,
+                            journalId: null,
+                            frontFilter: "all",
+                          })
+                        }
+                      >
+                        View all
+                      </button>
+                    </div>
+                    {recentJournals.length > 0 ? (
+                      <div className="log-list">
+                        {recentJournals.map((entry) => (
+                          <article className="log-card" key={entry.journal.id}>
+                            <button
+                              type="button"
+                              className="log-card-main"
+                              onClick={() => openJournal(entry.journal.id)}
                             >
-                              <button
-                                type="button"
-                                className="log-card-main"
-                                onClick={() => openJournal(entry.journal.id)}
-                              >
-                                <Avatar member={entry.member} />
-                                <span className="log-copy">
-                                  <small className="log-date">
-                                    {formatDate(entry.journal.timestamp)} ·{' '}
-                                    {formatTime(entry.journal.timestamp)}
-                                  </small>
-                                  <strong>{entry.member.name}</strong>
-                                  <span className="log-preview">
-                                    {entry.journal.notes || '(no notes)'}
-                                  </span>
+                              <Avatar member={entry.member} />
+                              <span className="log-copy">
+                                <small className="log-date">
+                                  {formatDate(entry.journal.timestamp)} ·{" "}
+                                  {formatTime(entry.journal.timestamp)}
+                                </small>
+                                <strong>{entry.member.name}</strong>
+                                <span className="log-preview">
+                                  {entry.journal.notes || "(no notes)"}
                                 </span>
-                                <Icon
-                                  name="chevronRight"
-                                  size={18}
-                                  className="chevron"
-                                />
-                              </button>
-                            </article>
-                          ))}
-                        </div>
-                      ) : (
-                        <EmptyState
-                          variant="journal"
-                          title="No journal entries yet"
-                          text="Journal entries you write will appear here."
-                          action="Write a journal entry"
-                          onClick={() => setModal('journal')}
-                        />
-                      )}
-                    </section>
-                  </HomeSlot>
+                              </span>
+                              <Icon name="chevronRight" size={18} className="chevron" />
+                            </button>
+                          </article>
+                        ))}
+                      </div>
+                    ) : (
+                      <EmptyState
+                        variant="journal"
+                        title="No journal entries yet"
+                        text="Journal entries you write will appear here."
+                        action="Write a journal entry"
+                        onClick={() => setModal("journal")}
+                      />
+                    )}
+                  </section>
                 )}
               </HomeDashboard>
             </>
           )}
 
-          {screen === 'members' && (
+          {screen === "members" && (
             <>
               <Header
                 title={capitalize(memberTermPlural)}
@@ -2387,11 +2198,11 @@ function App() {
                         setSelectedMemberIds(new Set());
                       }}
                     >
-                      {memberSelectMode ? 'Done' : 'Select'}
+                      {memberSelectMode ? "Done" : "Select"}
                     </button>
                     <button
                       className="round-button"
-                      onClick={() => setModal('member')}
+                      onClick={() => setModal("member")}
                       aria-label={`Add ${memberTerm}`}
                       title={`Add ${memberTerm}`}
                     >
@@ -2454,13 +2265,30 @@ function App() {
                   />
                   Pinned only
                 </label>
+                <label className="card-size-control">
+                  <span>Card size</span>
+                  <select
+                    value={data.settings.memberCardSize || "comfortable"}
+                    onChange={(event) =>
+                      burstAndSet("memberCardSize", (current) => ({
+                        ...current,
+                        settings: {
+                          ...current.settings,
+                          memberCardSize: event.target.value,
+                        },
+                      }))
+                    }
+                    aria-label="Member card size"
+                  >
+                    <option value="compact">Compact</option>
+                    <option value="comfortable">Comfortable</option>
+                    <option value="large">Large</option>
+                  </select>
+                </label>
               </div>
               {duplicateGroups.map((group) => (
                 <div className="duplicate-banner" key={group.key}>
-                  <span>
-                    Possible duplicates:{' '}
-                    {group.members.map((m) => m.name).join(', ')}
-                  </span>
+                  <span>Possible duplicates: {group.members.map((m) => m.name).join(", ")}</span>
                   <button
                     type="button"
                     className="pill-button"
@@ -2473,23 +2301,17 @@ function App() {
               {memberSelectMode && (
                 <div className="bulk-bar">
                   <span>{selectedMemberIds.size} selected</span>
-                  <button
-                    type="button"
-                    onClick={() => runBulkMembers('archive')}
-                  >
+                  <button type="button" onClick={() => runBulkMembers("archive")}>
                     Archive
                   </button>
                   <button
                     type="button"
                     className="danger-action"
-                    onClick={() => runBulkMembers('delete')}
+                    onClick={() => runBulkMembers("delete")}
                   >
                     Delete
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => runBulkMembers('pinned')}
-                  >
+                  <button type="button" onClick={() => runBulkMembers("pinned")}>
                     Pin
                   </button>
                   <button
@@ -2507,22 +2329,48 @@ function App() {
                 <section className="content-section pinned-section">
                   <div className="section-heading">
                     <h2>Pinned</h2>
+                    <span className="journal-count">{pinnedMembers.length}</span>
                   </div>
-                  <div className="pinned-chips">
-                    {pinnedMembers.map((member) => (
-                      <button
-                        key={member.id}
-                        type="button"
-                        className="pill-button"
-                        onClick={() => openMember(member.id)}
-                      >
-                        <Icon name="pin" size={14} /> {member.name}
-                      </button>
-                    ))}
+                  <div className="pinned-cards">
+                    {pinnedMembers.map((member) => {
+                      const isFronting = data.frontingMemberIds.includes(member.id);
+                      return (
+                        <div
+                          key={member.id}
+                          className="pinned-card"
+                          style={{ "--member-color": member.color }}
+                        >
+                          <button
+                            type="button"
+                            className="pinned-card-main"
+                            onClick={() => openMember(member.id)}
+                          >
+                            <Avatar member={member} />
+                            <span className="pinned-card-copy">
+                              <strong>{member.name}</strong>
+                              {member.pronouns && <small>{member.pronouns}</small>}
+                              {isFronting && <small className="pinned-fronting">Fronting</small>}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            className="pinned-icon"
+                            aria-pressed={true}
+                            aria-label={`Remove ${member.name} from pinned`}
+                            title={`Remove ${member.name} from pinned`}
+                            onClick={() => togglePinnedMember(member)}
+                          >
+                            <Icon name="pin" size={16} className="pin-filled" />
+                          </button>
+                        </div>
+                      );
+                    })}
                   </div>
                 </section>
               )}
-              <section className="member-list">
+              <section
+                className={`member-list member-list-${data.settings.memberCardSize || "comfortable"}`}
+              >
                 {visibleMembers.map((member) => {
                   const stats = getMemberStats(data, member.id, now);
                   const isFronting = data.frontingMemberIds.includes(member.id);
@@ -2531,8 +2379,8 @@ function App() {
                       className="member-row"
                       key={member.id}
                       style={{
-                        '--member-color': member.color,
-                        '--row-text': getReadableAccent(member.color, isLight),
+                        "--member-color": member.color,
+                        "--row-text": getReadableAccent(member.color, isLight),
                       }}
                     >
                       {memberSelectMode && (
@@ -2555,23 +2403,19 @@ function App() {
                         <Avatar member={member} />
                         <span className="member-copy">
                           <strong>{member.name}</strong>
-                          <small>{member.role}</small>
-                          {(member.status || member.mood || member.energy) && (
-                            <small className="member-status-line">
-                              {[member.mood, member.energy, member.status]
-                                .filter(Boolean)
-                                .join(' · ')}
-                            </small>
+                          {member.pronouns && (
+                            <small className="member-pronouns">{member.pronouns}</small>
                           )}
+                          <small>{member.role}</small>
                           <small className="last-active">
                             {stats.entryCount === 0 && !stats.lastInteractionAt
-                              ? 'New'
+                              ? "New"
                               : `Last active: ${
                                   stats.lastInteractionAt
                                     ? `${formatDate(stats.lastInteractionAt)} · ${formatTime(stats.lastInteractionAt)}`
-                                    : 'not yet'
+                                    : "not yet"
                                 } · ${stats.entryCount} ${
-                                  stats.entryCount === 1 ? 'entry' : 'entries'
+                                  stats.entryCount === 1 ? "entry" : "entries"
                                 }`}
                           </small>
                         </span>
@@ -2579,11 +2423,7 @@ function App() {
                       {!memberSelectMode && (
                         <button
                           type="button"
-                          className={
-                            isFronting
-                              ? 'fronting-toggle fronting'
-                              : 'fronting-toggle'
-                          }
+                          className={isFronting ? "fronting-toggle fronting" : "fronting-toggle"}
                           aria-pressed={isFronting}
                           aria-label={
                             isFronting
@@ -2598,21 +2438,7 @@ function App() {
                           onClick={() => changeFrontingMember(member.id)}
                         >
                           <i className="status-dot" aria-hidden="true" />
-                          {isFronting ? 'Fronting' : 'Start fronting'}
-                        </button>
-                      )}
-                      {!memberSelectMode && (
-                        <button
-                          type="button"
-                          className="recolor-button"
-                          style={{ '--member-color': member.color }}
-                          aria-label={`Change color for ${member.name}`}
-                          aria-haspopup="dialog"
-                          aria-expanded={recolorMemberId === member.id}
-                          title="Change color"
-                          onClick={() => openRecolor(member)}
-                        >
-                          <span className="recolor-dot" aria-hidden="true" />
+                          {isFronting ? "Fronting" : "Start fronting"}
                         </button>
                       )}
                       <button
@@ -2631,73 +2457,8 @@ function App() {
                         }
                         onClick={() => togglePinnedMember(member)}
                       >
-                        <Icon
-                          name="pin"
-                          size={18}
-                          className={member.pinned ? 'pin-filled' : ''}
-                        />
+                        <Icon name="pin" size={18} className={member.pinned ? "pin-filled" : ""} />
                       </button>
-                      {recolorMemberId === member.id && (
-                        <>
-                          <button
-                            type="button"
-                            className="recolor-backdrop"
-                            aria-label="Close color picker"
-                            onClick={() => setRecolorMemberId(null)}
-                          />
-                          <div
-                            className="recolor-popover"
-                            role="dialog"
-                            aria-label={`Change color for ${member.name}`}
-                          >
-                            <div className="recolor-swatches">
-                              {profileColors.map((preset) => (
-                                <button
-                                  key={preset}
-                                  type="button"
-                                  className={
-                                    member.color.toLowerCase() === preset
-                                      ? 'accent-swatch selected'
-                                      : 'accent-swatch'
-                                  }
-                                  style={{ backgroundColor: preset }}
-                                  aria-label={`Use color ${preset}`}
-                                  aria-pressed={
-                                    member.color.toLowerCase() === preset
-                                  }
-                                  onClick={() =>
-                                    applyMemberColor(member, preset)
-                                  }
-                                />
-                              ))}
-                            </div>
-                            <div className="recolor-custom">
-                              <input
-                                type="color"
-                                aria-label={`Custom color for ${member.name}`}
-                                value={recolorDraft}
-                                onChange={(event) =>
-                                  setRecolorDraft(event.target.value)
-                                }
-                              />
-                              <HexColorInput
-                                label={`Color for ${member.name}`}
-                                value={recolorDraft}
-                                onChange={setRecolorDraft}
-                              />
-                            </div>
-                            <button
-                              type="button"
-                              className="primary-button recolor-apply"
-                              onClick={() =>
-                                applyMemberColor(member, recolorDraft)
-                              }
-                            >
-                              Apply color
-                            </button>
-                          </div>
-                        </>
-                      )}
                       <span className="chevron" aria-hidden="true">
                         <Icon name="chevronRight" size={18} />
                       </span>
@@ -2707,50 +2468,35 @@ function App() {
                 {visibleMembers.length === 0 && (
                   <EmptyState
                     variant={
-                      memberQuery ||
-                      frontingOnly ||
-                      pinnedOnly ||
-                      memberRole !== 'all'
-                        ? 'search'
-                        : 'members'
+                      memberQuery || frontingOnly || pinnedOnly || memberRole !== "all"
+                        ? "search"
+                        : "members"
                     }
                     title={
-                      memberQuery ||
-                      frontingOnly ||
-                      pinnedOnly ||
-                      memberRole !== 'all'
-                        ? 'No matches'
+                      memberQuery || frontingOnly || pinnedOnly || memberRole !== "all"
+                        ? "No matches"
                         : `No ${memberTermPlural} yet`
                     }
                     text={
-                      memberQuery ||
-                      frontingOnly ||
-                      pinnedOnly ||
-                      memberRole !== 'all'
-                        ? 'Try another search, role, or filter.'
+                      memberQuery || frontingOnly || pinnedOnly || memberRole !== "all"
+                        ? "Try another search, role, or filter."
                         : `Add a ${memberTerm} to begin.`
                     }
                     action={
-                      memberQuery ||
-                      frontingOnly ||
-                      pinnedOnly ||
-                      memberRole !== 'all'
+                      memberQuery || frontingOnly || pinnedOnly || memberRole !== "all"
                         ? null
                         : `Add ${memberTerm}`
                     }
-                    onClick={() => setModal('member')}
+                    onClick={() => setModal("member")}
                   />
                 )}
               </section>
             </>
           )}
 
-          {screen === 'member' && selectedMember && (
+          {screen === "member" && selectedMember && (
             <>
-              <Header
-                title={selectedMember.name}
-                subtitle={selectedMember.role}
-              />
+              <Header title={selectedMember.name} subtitle={selectedMember.role} />
               <MemberProfile
                 member={selectedMember}
                 data={data}
@@ -2759,14 +2505,14 @@ function App() {
                 openSession={selectedOpenSession}
                 timeline={memberFrontTimeline}
                 frontingCount={frontingMembers.length}
-                notesStatus={notesSaveStatus || 'saved'}
+                notesStatus={notesSaveStatus || "saved"}
                 now={now}
                 isLight={isLight}
                 highContrast={data.settings.highContrast}
                 onNotesEditing={handleNotesEditing}
                 onSaveNotes={saveMemberNotes}
-                onEdit={() => setModal('profile')}
-                onEditAppearance={() => setModal('appearance')}
+                onEdit={() => setModal("profile")}
+                onEditAppearance={() => setModal("appearance")}
                 onToggleFront={() => changeFrontingMember(selectedMember.id)}
                 onEndAll={endFronting}
                 onPinned={() => togglePinnedMember(selectedMember)}
@@ -2774,7 +2520,7 @@ function App() {
                 onDelete={() => softDeleteSelectedMember(selectedMember)}
                 onViewTimeline={() =>
                   pushNav({
-                    screen: 'fronting',
+                    screen: "fronting",
                     memberId: null,
                     journalId: null,
                     frontFilter: selectedMember.id,
@@ -2783,19 +2529,36 @@ function App() {
                 onViewJournal={() => {
                   setJournalQuery(selectedMember.name);
                   pushNav({
-                    screen: 'journal',
+                    screen: "journal",
                     memberId: null,
                     journalId: null,
-                    frontFilter: 'all',
+                    frontFilter: "all",
                   });
                 }}
                 onOpenMember={openMember}
                 onExportMember={exportMember}
+                systemFields={data.systemFields ?? []}
+                links={getMemberLinks(data, selectedMember.id)}
+                otherMembers={data.members.filter(
+                  (member) => !member.deletedAt && member.id !== selectedMember.id,
+                )}
+                onAddLink={(otherId, label) =>
+                  changeSystemMap((state) =>
+                    addMemberLink(state, selectedMember.id, otherId, label),
+                  )
+                }
+                onUpdateLink={(linkId, label) =>
+                  changeSystemMap((state) => updateMemberLink(state, linkId, label))
+                }
+                onRemoveLink={(linkId) =>
+                  changeSystemMap((state) => removeMemberLink(state, linkId))
+                }
+                onOpenMap={() => navigate("map")}
               />
             </>
           )}
 
-          {screen === 'journal' && (
+          {screen === "journal" && (
             <>
               <Header
                 title="Journal"
@@ -2810,11 +2573,11 @@ function App() {
                         setSelectedJournalIds(new Set());
                       }}
                     >
-                      {journalSelectMode ? 'Done' : 'Select'}
+                      {journalSelectMode ? "Done" : "Select"}
                     </button>
                     <button
                       className="round-button"
-                      onClick={() => setModal('journal')}
+                      onClick={() => setModal("journal")}
                       aria-label="Write a journal entry"
                       title="Write a journal entry"
                     >
@@ -2853,8 +2616,7 @@ function App() {
                   </select>
                 </label>
                 <span className="journal-count">
-                  {pagedJournals.total}{' '}
-                  {pagedJournals.total === 1 ? 'entry' : 'entries'}
+                  {pagedJournals.total} {pagedJournals.total === 1 ? "entry" : "entries"}
                 </span>
                 {journalTagFilter && (
                   <button
@@ -2863,7 +2625,7 @@ function App() {
                     aria-label={`Clear tag filter #${journalTagFilter}`}
                     title="Clear tag filter"
                     onClick={() => {
-                      setJournalTagFilter('');
+                      setJournalTagFilter("");
                       setJournalPage(1);
                     }}
                   >
@@ -2880,13 +2642,13 @@ function App() {
                     placeholder="Tag to add"
                     aria-label="Tag to add to selected journal entries"
                   />
-                  <button type="button" onClick={() => runBulkJournals('tag')}>
+                  <button type="button" onClick={() => runBulkJournals("tag")}>
                     Add tag
                   </button>
                   <button
                     type="button"
                     className="danger-action"
-                    onClick={() => runBulkJournals('delete')}
+                    onClick={() => runBulkJournals("delete")}
                   >
                     Delete
                   </button>
@@ -2904,9 +2666,7 @@ function App() {
               <details className="tag-manager">
                 <summary>Manage tags ({allTags.length})</summary>
                 {allTags.length === 0 ? (
-                  <p className="muted">
-                    No tags yet. Add tags when you write a journal entry.
-                  </p>
+                  <p className="muted">No tags yet. Add tags when you write a journal entry.</p>
                 ) : (
                   <>
                     <div className="tag-chips">
@@ -2915,16 +2675,12 @@ function App() {
                           key={tag}
                           type="button"
                           className={
-                            journalTagFilter === tag
-                              ? 'pill-button active-tag'
-                              : 'pill-button'
+                            journalTagFilter === tag ? "pill-button active-tag" : "pill-button"
                           }
                           aria-pressed={journalTagFilter === tag}
                           onClick={() => {
                             setTagName(tag);
-                            setJournalTagFilter((current) =>
-                              current === tag ? '' : tag,
-                            );
+                            setJournalTagFilter((current) => (current === tag ? "" : tag));
                             setJournalPage(1);
                           }}
                         >
@@ -2933,11 +2689,7 @@ function App() {
                       ))}
                     </div>
                     <div className="tag-manager-actions">
-                      <span>
-                        {tagName
-                          ? `Selected: #${tagName}`
-                          : 'Choose a tag above'}
-                      </span>
+                      <span>{tagName ? `Selected: #${tagName}` : "Choose a tag above"}</span>
                       <input
                         value={tagNewName}
                         onChange={(event) => setTagNewName(event.target.value)}
@@ -2950,11 +2702,7 @@ function App() {
                           <option key={tag} value={tag} />
                         ))}
                       </datalist>
-                      <button
-                        type="button"
-                        className="pill-button"
-                        onClick={applyTagRename}
-                      >
+                      <button type="button" className="pill-button" onClick={applyTagRename}>
                         Rename or merge
                       </button>
                       <button
@@ -3006,74 +2754,66 @@ function App() {
               )}
               {pagedJournals.total === 0 && (
                 <EmptyState
-                  variant={
-                    journalQuery || journalTagFilter ? 'search' : 'journal'
-                  }
+                  variant={journalQuery || journalTagFilter ? "search" : "journal"}
                   title={
-                    journalQuery || journalTagFilter
-                      ? 'No matching entries'
-                      : 'Nothing here yet'
+                    journalQuery || journalTagFilter ? "No matching entries" : "Nothing here yet"
                   }
                   text={
                     journalQuery || journalTagFilter
-                      ? 'Try another search, or clear the tag filter.'
-                      : 'Journal entries you write will appear here.'
+                      ? "Try another search, or clear the tag filter."
+                      : "Journal entries you write will appear here."
                   }
-                  action={
-                    journalQuery || journalTagFilter
-                      ? null
-                      : 'Write a journal entry'
-                  }
-                  onClick={() => setModal('journal')}
+                  action={journalQuery || journalTagFilter ? null : "Write a journal entry"}
+                  onClick={() => setModal("journal")}
                 />
               )}
             </>
           )}
 
-          {screen === 'journal-detail' && selectedJournal && (
+          {screen === "journal-detail" && selectedJournal && (
             <>
               <Header title="Journal entry" />
               <section className="content-section">
                 <div className="journal-detail">
                   <div>
                     <small className="muted">
-                      {formatDate(selectedJournal.timestamp)} ·{' '}
+                      {formatDate(selectedJournal.timestamp)} ·{" "}
                       {formatTime(selectedJournal.timestamp)}
                       {selectedJournal.updatedAt
                         ? ` · edited ${formatDate(selectedJournal.updatedAt)} · ${formatTime(selectedJournal.updatedAt)}`
-                        : ''}
+                        : ""}
                     </small>
                     <h2>
                       {selectedJournal.title ||
                         (selectedJournal.linkedMemberIds ?? [])
-                          .map(
-                            (id) =>
-                              memberById.get(id)?.name ??
-                              `(unknown ${memberTerm})`,
-                          )
-                          .join(', ')}
+                          .map((id) => memberById.get(id)?.name ?? `(unknown ${memberTerm})`)
+                          .join(", ")}
                     </h2>
                     {(selectedJournal.linkedMemberIds ?? []).length > 0 && (
-                      <div className="linked-members">
-                        <span>
+                      <div className="journal-authors">
+                        <span className="journal-authors-label">
                           {(selectedJournal.linkedMemberIds ?? []).length > 1
-                            ? 'Authors:'
-                            : 'Author:'}
+                            ? "Authors"
+                            : "Author"}
                         </span>
-                        {(selectedJournal.linkedMemberIds ?? []).map((id) => {
-                          const author = memberById.get(id);
-                          if (!author) return null;
-                          return (
-                            <button
-                              key={id}
-                              type="button"
-                              className="pill-button"
-                              onClick={() => openMember(id)}
-                            >
-                              {author.name}
-                            </button>
-                          );
-                        })}
+                        <div className="journal-authors-list">
+                          {(selectedJournal.linkedMemberIds ?? []).map((id) => {
+                            const author = memberById.get(id);
+                            if (!author) return null;
+                            return (
+                              <button
+                                key={id}
+                                type="button"
+                                className="author-chip"
+                                style={{ "--member-color": author.color }}
+                                onClick={() => openMember(id)}
+                              >
+                                <span className="author-dot" aria-hidden="true" />
+                                {author.name}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
                     )}
                     {selectedJournal.tags.length > 0 && (
@@ -3102,7 +2842,7 @@ function App() {
                     className="pill-button"
                     onClick={() => {
                       setEditingJournalId(selectedJournal.id);
-                      setModal('journal');
+                      setModal("journal");
                     }}
                   >
                     <Icon name="pencil" size={16} /> Edit entry
@@ -3120,7 +2860,7 @@ function App() {
             </>
           )}
 
-          {screen === 'fronting' && (
+          {screen === "fronting" && (
             <>
               <Header
                 title="Front timeline"
@@ -3132,12 +2872,10 @@ function App() {
                       className="pill-button"
                       onClick={() => {
                         setEditingFrontId(null);
-                        setFrontMode('past');
-                        setModal('front');
+                        setFrontMode("past");
+                        setModal("front");
                       }}
-                      disabled={
-                        data.members.filter((m) => !m.deletedAt).length === 0
-                      }
+                      disabled={data.members.filter((m) => !m.deletedAt).length === 0}
                     >
                       <Icon name="clock" size={16} /> Add past session
                     </button>
@@ -3146,8 +2884,8 @@ function App() {
                       className="round-button"
                       onClick={() => {
                         setEditingFrontId(null);
-                        setFrontMode('live');
-                        setModal('front');
+                        setFrontMode("live");
+                        setModal("front");
                       }}
                       aria-label="Start fronting"
                       title="Start fronting"
@@ -3158,39 +2896,48 @@ function App() {
                 }
               />
               <section className="front-summary">
-                <div>
-                  <small>Currently fronting</small>
-                  {frontOverview.ongoing.length > 0 ? (
-                    <div className="fronting-list">
-                      {frontOverview.ongoing.map((entry) => (
-                        <div className="fronting-row" key={entry.memberId}>
-                          <Avatar member={entry.member} />
-                          <span>
-                            <strong>{entry.member.name}</strong>
-                            <small>
-                              {entry.startedAt
-                                ? `since ${formatDate(entry.startedAt)} · ${formatTime(entry.startedAt)} · ${formatDuration(entry.durationMs)}`
-                                : 'fronting'}
-                            </small>
-                          </span>
+                <details className="front-summary-details" open>
+                  <summary>
+                    <small>
+                      Currently fronting
+                      {frontOverview.ongoing.length > 0 ? ` · ${frontOverview.ongoing.length}` : ""}
+                    </small>
+                  </summary>
+                  <div className="front-summary-body">
+                    <div>
+                      {frontOverview.ongoing.length > 0 ? (
+                        <div className="fronting-list">
+                          {frontOverview.ongoing.map((entry) => (
+                            <div className="fronting-row" key={entry.memberId}>
+                              <Avatar member={entry.member} />
+                              <span>
+                                <strong>{entry.member.name}</strong>
+                                <small>
+                                  {entry.startedAt
+                                    ? `since ${formatDate(entry.startedAt)} · ${formatTime(entry.startedAt)} · ${formatDuration(entry.durationMs)}`
+                                    : "fronting"}
+                                </small>
+                              </span>
+                            </div>
+                          ))}
                         </div>
-                      ))}
+                      ) : (
+                        <span className="muted">No one is fronting right now</span>
+                      )}
                     </div>
-                  ) : (
-                    <span className="muted">No one is fronting right now</span>
-                  )}
-                </div>
-                {frontOverview.ongoing.length > 0 && (
-                  <div className="front-summary-actions">
-                    <button
-                      type="button"
-                      className="pill-button danger-action"
-                      onClick={endFronting}
-                    >
-                      End all fronting
-                    </button>
+                    {frontOverview.ongoing.length > 0 && (
+                      <div className="front-summary-actions">
+                        <button
+                          type="button"
+                          className="pill-button danger-action"
+                          onClick={endFronting}
+                        >
+                          End all fronting
+                        </button>
+                      </div>
+                    )}
                   </div>
-                )}
+                </details>
               </section>
               <FrontWeekStats data={data} now={now} />
               <div className="journal-controls">
@@ -3200,7 +2947,7 @@ function App() {
                     value={
                       data.members.some((m) => m.id === frontMemberFilter)
                         ? frontMemberFilter
-                        : 'all'
+                        : "all"
                     }
                     onChange={(event) => {
                       setFrontFilter(event.target.value);
@@ -3218,29 +2965,43 @@ function App() {
                       ))}
                   </select>
                 </label>
-                {frontMemberFilter !== 'all' && (
+                {frontMemberFilter !== "all" && (
                   <button
                     type="button"
                     className="pill-button tag-filter-clear"
                     onClick={() => {
-                      setFrontFilter('all');
+                      setFrontFilter("all");
                       setFrontMergeSelection(new Set());
                     }}
                   >
-                    Showing:{' '}
-                    {memberById.get(frontMemberFilter)?.name ?? 'filtered'} ×
-                    clear filter
+                    Showing: {memberById.get(frontMemberFilter)?.name ?? "filtered"} × clear filter
                   </button>
                 )}
                 <span className="journal-count">
-                  {memberFrontGroups.length}{' '}
-                  {memberFrontGroups.length === 1 ? 'session' : 'sessions'}
+                  {memberFrontGroups.length}{" "}
+                  {memberFrontGroups.length === 1 ? "session" : "sessions"}
                 </span>
+                <div className="view-toggle" role="group" aria-label="Front timeline view">
+                  <button
+                    type="button"
+                    className={frontView === "list" ? "pill-button active-tag" : "pill-button"}
+                    aria-pressed={frontView === "list"}
+                    onClick={() => setFrontView("list")}
+                  >
+                    List
+                  </button>
+                  <button
+                    type="button"
+                    className={frontView === "calendar" ? "pill-button active-tag" : "pill-button"}
+                    aria-pressed={frontView === "calendar"}
+                    onClick={() => setFrontView("calendar")}
+                  >
+                    Calendar
+                  </button>
+                </div>
                 {frontMergeSelection.size > 0 && (
                   <span className="merge-actions">
-                    <span className="journal-count">
-                      {frontMergeSelection.size} selected
-                    </span>
+                    <span className="journal-count">{frontMergeSelection.size} selected</span>
                     <button
                       type="button"
                       className="pill-button"
@@ -3259,30 +3020,44 @@ function App() {
                   </span>
                 )}
               </div>
-              <FrontTimeline
-                groups={memberFrontGroups}
-                onOpenMember={openMember}
-                onEdit={(entry) => {
-                  setEditingFrontId(entry.id);
-                  setFrontMode('edit');
-                  setModal('front');
-                }}
-                onDelete={removeFrontEntry}
-                onAddNew={() => {
-                  setEditingFrontId(null);
-                  setFrontMode('past');
-                  setModal('front');
-                }}
-                mergeSelection={frontMergeSelection}
-                onToggleMerge={toggleFrontMerge}
-                onMakePrimary={makeFrontPrimary}
-              />
+              {frontView === "calendar" ? (
+                <FrontCalendar
+                  data={data}
+                  now={now}
+                  memberFilter={frontMemberFilter}
+                  onOpenMember={openMember}
+                  onEdit={(entry) => {
+                    setEditingFrontId(entry.id);
+                    setFrontMode("edit");
+                    setModal("front");
+                  }}
+                />
+              ) : (
+                <FrontTimeline
+                  groups={memberFrontGroups}
+                  onOpenMember={openMember}
+                  onEdit={(entry) => {
+                    setEditingFrontId(entry.id);
+                    setFrontMode("edit");
+                    setModal("front");
+                  }}
+                  onDelete={removeFrontEntry}
+                  onAddNew={() => {
+                    setEditingFrontId(null);
+                    setFrontMode("past");
+                    setModal("front");
+                  }}
+                  mergeSelection={frontMergeSelection}
+                  onToggleMerge={toggleFrontMerge}
+                  onMakePrimary={makeFrontPrimary}
+                />
+              )}
             </>
           )}
 
-          {screen === 'map' && <SystemMapBoard data={data} {...mapHandlers} />}
+          {screen === "map" && <SystemMapBoard data={data} {...mapHandlers} />}
 
-          {screen === 'settings' && (
+          {screen === "settings" && (
             <SettingsPanel
               data={data}
               deletedMembers={deletedMembers}
@@ -3300,7 +3075,7 @@ function App() {
               onLockNow={() => appLock && setLocked(true)}
               importInputRef={importInputRef}
               onUpdateSettings={(updater) => {
-                burstAndSet('settings', (current) => ({
+                burstAndSet("settings", (current) => ({
                   ...current,
                   settings: {
                     ...current.settings,
@@ -3319,14 +3094,17 @@ function App() {
               onImport={importData}
               onClear={clearData}
               onReplayTour={() => {
-                navigate('home');
+                navigate("home");
                 setTutorialStep(0);
               }}
               profileTemplates={profileTemplates}
-              onSaveProfileTemplate={(template) => {
-                saveNewProfileTemplate(template);
-              }}
               onDeleteProfileTemplate={removeProfileTemplate}
+              onEditProfileTemplate={(template) => setTemplateEditor(template)}
+              onOpenTemplateEditor={() => setTemplateEditor({})}
+              systemFields={data.systemFields ?? []}
+              onAddSystemField={addCustomField}
+              onUpdateSystemField={updateCustomField}
+              onDeleteSystemField={removeCustomField}
             />
           )}
         </main>
@@ -3334,9 +3112,9 @@ function App() {
         <nav className="mobile-nav" aria-label="Main navigation">
           {navigation.map(([id, icon, label]) => (
             <button
-              className={activeScreenId === id ? 'active' : ''}
+              className={activeScreenId === id ? "active" : ""}
               key={id}
-              aria-current={activeScreenId === id ? 'page' : undefined}
+              aria-current={activeScreenId === id ? "page" : undefined}
               onClick={() => navigate(id)}
             >
               <Icon name={icon} size={20} />
@@ -3345,15 +3123,13 @@ function App() {
           ))}
         </nav>
 
-        {modal === 'front' && (
+        {modal === "front" && (
           <FrontEntryModal
             members={data.members}
             selectedMemberId={selectedMemberId}
             initialEntry={
               editingFrontId
-                ? (data.frontingSessions ?? []).find(
-                    (session) => session.id === editingFrontId,
-                  )
+                ? (data.frontingSessions ?? []).find((session) => session.id === editingFrontId)
                 : null
             }
             mode={frontMode}
@@ -3366,7 +3142,7 @@ function App() {
             onSplit={splitFrontEntryById}
           />
         )}
-        {modal === 'journal' && (
+        {modal === "journal" && (
           <JournalModal
             members={data.members}
             selectedMemberId={selectedMemberId}
@@ -3374,9 +3150,7 @@ function App() {
             allTags={allTags}
             initialJournal={
               editingJournalId
-                ? data.journals.find(
-                    (journal) => journal.id === editingJournalId,
-                  )
+                ? data.journals.find((journal) => journal.id === editingJournalId)
                 : null
             }
             onClose={() => {
@@ -3386,21 +3160,18 @@ function App() {
             onSave={saveJournal}
           />
         )}
-        {modal === 'member' && (
-          <MemberModal
-            onClose={() => setModal(null)}
-            onSave={saveMember}
-            memberTerm={memberTerm}
-          />
+        {modal === "member" && (
+          <MemberModal onClose={() => setModal(null)} onSave={saveMember} memberTerm={memberTerm} />
         )}
-        {modal === 'profile' && selectedMember && (
+        {modal === "profile" && selectedMember && (
           <ProfileModal
             member={selectedMember}
+            systemFields={data.systemFields ?? []}
             onClose={() => setModal(null)}
             onSave={(updates) => saveProfile(selectedMember.id, updates)}
           />
         )}
-        {modal === 'appearance' && selectedMember && (
+        {modal === "appearance" && selectedMember && (
           <ProfileAppearanceModal
             member={selectedMember}
             templates={profileTemplates}
@@ -3409,18 +3180,16 @@ function App() {
             onSaveTemplate={(template) => {
               const created = saveNewProfileTemplate(template);
               if (created) {
-                const nextState = updateMemberProfile(
-                  dataRef.current ?? data,
-                  selectedMember.id,
-                  { templateId: created.id },
-                );
+                const nextState = updateMemberProfile(dataRef.current ?? data, selectedMember.id, {
+                  templateId: created.id,
+                });
                 validateState(nextState);
                 pushAndSet(nextState);
               }
             }}
           />
         )}
-        {modal === 'search' && (
+        {modal === "search" && (
           <GlobalSearch
             data={data}
             onOpenMember={openMemberFromPalette}
@@ -3430,9 +3199,14 @@ function App() {
             onClose={() => setModal(null)}
           />
         )}
-        {modal === 'shortcuts' && (
-          <ShortcutsHelp onClose={() => setModal(null)} />
+        {templateEditor && (
+          <TemplateEditorModal
+            template={templateEditor.id ? templateEditor : null}
+            onClose={() => setTemplateEditor(null)}
+            onSave={saveTemplateFromEditor}
+          />
         )}
+        {modal === "shortcuts" && <ShortcutsHelp onClose={() => setModal(null)} />}
         {tutorialStep !== null && (
           <TutorialModal
             step={tutorialStep}
@@ -3465,7 +3239,7 @@ function App() {
   );
 }
 
-createRoot(document.getElementById('root')).render(
+createRoot(document.getElementById("root")).render(
   <StrictMode>
     <App />
   </StrictMode>,

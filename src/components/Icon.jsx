@@ -44,9 +44,7 @@ const iconPaths = {
   forward: <path d="m9.5 5.5 6.5 6.5-6.5 6.5" />,
   chevronRight: <path d="m9 6 6 6-6 6" />,
   chevronDown: <path d="m6 9 6 6 6-6" />,
-  star: (
-    <path d="m12 3.5 2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" />
-  ),
+  star: <path d="m12 3.5 2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" />,
   pin: (
     <>
       <path d="M12 21s-6.5-5.3-6.5-11A6.5 6.5 0 0 1 12 3.5 6.5 6.5 0 0 1 18.5 10C18.5 15.7 12 21 12 21z" />
@@ -93,17 +91,7 @@ const iconPaths = {
     </>
   ),
   play: <path d="M7 4.5v15l12-7.5z" />,
-  stop: (
-    <rect
-      x="6"
-      y="6"
-      width="12"
-      height="12"
-      rx="2"
-      fill="currentColor"
-      stroke="none"
-    />
-  ),
+  stop: <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none" />,
   keyboard: (
     <>
       <rect x="2.5" y="6" width="19" height="12" rx="2" />
@@ -127,7 +115,7 @@ const iconPaths = {
   ),
 };
 
-export function Icon({ name, size = 20, className = '' }) {
+export function Icon({ name, size = 20, className = "" }) {
   return (
     <svg
       className={`icon ${className}`}

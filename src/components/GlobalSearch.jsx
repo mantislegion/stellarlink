@@ -1,17 +1,17 @@
-import { useState, useMemo } from 'react';
-import { searchAll } from '../domain.js';
-import { formatDate } from '../helpers.js';
-import { Avatar } from './Avatar.jsx';
-import { useModalDialog } from './ConfirmDialog.jsx';
-import { Icon } from './Icon.jsx';
+import { useState, useMemo } from "react";
+import { searchAll } from "../domain.js";
+import { formatDate } from "../helpers.js";
+import { Avatar } from "./Avatar.jsx";
+import { useModalDialog } from "./ConfirmDialog.jsx";
+import { Icon } from "./Icon.jsx";
 
 export const navigation = [
-  ['home', 'home', 'Home'],
-  ['members', 'members', 'Members'],
-  ['fronting', 'fronts', 'Fronts'],
-  ['journal', 'journal', 'Journal'],
-  ['map', 'map', 'System map'],
-  ['settings', 'settings', 'Settings'],
+  ["home", "home", "Home"],
+  ["members", "members", "Members"],
+  ["fronting", "fronts", "Fronts"],
+  ["journal", "journal", "Journal"],
+  ["map", "map", "System map"],
+  ["settings", "settings", "Settings"],
 ];
 
 export function GlobalSearch({
@@ -22,20 +22,16 @@ export function GlobalSearch({
   onNavigate,
   onClose,
 }) {
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState("");
   const results = useMemo(
-    () =>
-      data ? searchAll(data, query) : { members: [], journals: [], tags: [] },
+    () => (data ? searchAll(data, query) : { members: [], journals: [], tags: [] }),
     [data, query],
   );
   const { cardRef, requestClose } = useModalDialog(onClose, false);
   const trimmed = query.trim();
   const hasResults =
-    results.members.length > 0 ||
-    results.journals.length > 0 ||
-    results.tags.length > 0;
-  const resultCount =
-    results.members.length + results.journals.length + results.tags.length;
+    results.members.length > 0 || results.journals.length > 0 || results.tags.length > 0;
+  const resultCount = results.members.length + results.journals.length + results.tags.length;
   const memberById = useMemo(
     () => new Map((data?.members ?? []).map((member) => [member.id, member])),
     [data?.members],
@@ -72,7 +68,7 @@ export function GlobalSearch({
         <div className="palette-results">
           {trimmed && (
             <p className="sr-only" role="status">
-              {resultCount} result{resultCount === 1 ? '' : 's'} for "{trimmed}"
+              {resultCount} result{resultCount === 1 ? "" : "s"} for "{trimmed}"
             </p>
           )}
           {!trimmed && (
@@ -130,11 +126,11 @@ export function GlobalSearch({
                     <strong>
                       {journal.title ||
                         (journal.linkedMemberIds ?? [])
-                          .map((id) => memberById.get(id)?.name ?? 'Member')
-                          .join(', ')}{' '}
+                          .map((id) => memberById.get(id)?.name ?? "Member")
+                          .join(", ")}{" "}
                       · {formatDate(journal.timestamp)}
                     </strong>
-                    <small>{journal.notes || '(no notes)'}</small>
+                    <small>{journal.notes || "(no notes)"}</small>
                   </span>
                 </button>
               ))}

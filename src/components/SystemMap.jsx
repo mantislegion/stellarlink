@@ -46,12 +46,7 @@ export function SystemMap({ member, related, onOpen }) {
             onClick={() => onOpen(entry.memberId)}
           >
             <circle cx={x} cy={y} r="14" fill={entry.member.color} />
-            <text
-              x={x}
-              y={y + 30}
-              textAnchor="middle"
-              className="system-map-label"
-            >
+            <text x={x} y={y + 30} textAnchor="middle" className="system-map-label">
               {entry.member.name.length > 14
                 ? `${entry.member.name.slice(0, 13)}…`
                 : entry.member.name}

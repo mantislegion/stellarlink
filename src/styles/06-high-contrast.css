@@ -159,13 +159,11 @@
 
 /* Form controls: solid fields, obvious outlines. */
 .app-shell.high-contrast
-  input:not([type='color']):not([type='range']):not([type='checkbox']):not(
-    [type='radio']
-  ),
+  input:not([type="color"]):not([type="range"]):not([type="checkbox"]):not([type="radio"]),
 .app-shell.high-contrast textarea,
 .app-shell.high-contrast select,
 .app-shell.high-contrast .search-field,
-.app-shell.high-contrast .accent-picker input[type='text'] {
+.app-shell.high-contrast .accent-picker input[type="text"] {
   border: 2px solid var(--hc-border) !important;
   background: var(--hc-surface) !important;
   color: var(--hc-text) !important;
@@ -334,7 +332,7 @@
 .system-settings input,
 .system-settings textarea,
 .settings-row select,
-.settings-row input[type='range'] {
+.settings-row input[type="range"] {
   border: 1px solid rgba(183, 162, 255, 0.18);
   border-radius: var(--radius-sm);
   background: #211e31;
@@ -447,7 +445,7 @@
   cursor: pointer;
 }
 
-.undo-bar button[aria-label='Dismiss undo'] {
+.undo-bar button[aria-label="Dismiss undo"] {
   min-width: 30px;
   width: 30px;
   padding: 4px;
@@ -838,7 +836,7 @@ body:has(.light-theme) {
 .app-shell.high-contrast .member-pick.active,
 .app-shell.high-contrast .onboard-form label,
 .app-shell.high-contrast .onboard-form label.filter-check,
-.app-shell.high-contrast .onboarding-card input[type='text'],
+.app-shell.high-contrast .onboarding-card input[type="text"],
 .app-shell.high-contrast .onboarding-card input:not([type]),
 .app-shell.high-contrast .search-field input,
 .app-shell.high-contrast .linked-chip.active,

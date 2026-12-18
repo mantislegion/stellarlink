@@ -1,4 +1,4 @@
-import { parseJournalMarkdown } from '../domain.js';
+import { parseJournalMarkdown } from "../domain.js";
 
 function renderJournalInline(segments) {
   return segments.map((segment, index) => {
@@ -26,13 +26,11 @@ export function JournalMarkdown({ text }) {
   return (
     <div className="journal-markdown">
       {blocks.map((block, index) => {
-        if (block.type === 'heading') {
-          const Heading = block.level <= 2 ? 'h3' : 'h4';
-          return (
-            <Heading key={index}>{renderJournalInline(block.segments)}</Heading>
-          );
+        if (block.type === "heading") {
+          const Heading = block.level <= 2 ? "h3" : "h4";
+          return <Heading key={index}>{renderJournalInline(block.segments)}</Heading>;
         }
-        if (block.type === 'list') {
+        if (block.type === "list") {
           return (
             <ul key={index}>
               {block.items.map((item, itemIndex) => (

@@ -1,6 +1,6 @@
-import { formatDate, formatTime } from '../helpers.js';
-import { Avatar } from './Avatar.jsx';
-import { Icon } from './Icon.jsx';
+import { formatDate, formatTime } from "../helpers.js";
+import { Avatar } from "./Avatar.jsx";
+import { Icon } from "./Icon.jsx";
 
 export function LogList({
   logs,
@@ -23,21 +23,20 @@ export function LogList({
           .filter((author) => author);
         const member = authors[0];
         if (!member) return null;
-        const authorLabel = authors.map((author) => author.name).join(', ');
+        const authorLabel = authors.map((author) => author.name).join(", ");
         const heading = log.title || authorLabel;
         const preview = log.notes
           ? log.notes
-              .replace(/\*\*/g, '')
-              .replace(/`/g, '')
-              .replace(/^#{1,6}\s+/gm, '')
-              .replace(/^[-*]\s+/gm, '')
+              .replace(/\*\*/g, "")
+              .replace(/`/g, "")
+              .replace(/^#{1,6}\s+/gm, "")
+              .replace(/^[-*]\s+/gm, "")
+              .replace(/\*([^*]+)\*/g, "$1")
+              .replace(/_([^_]+)_/g, "$1")
               .trim()
-          : '';
+          : "";
         return (
-          <article
-            className={`log-card ${detailed ? 'log-card-detailed' : ''}`}
-            key={log.id}
-          >
+          <article className={`log-card ${detailed ? "log-card-detailed" : ""}`} key={log.id}>
             {selectMode && (
               <input
                 type="checkbox"
@@ -67,14 +66,10 @@ export function LogList({
                   </small>
                 )}
                 <strong>{heading}</strong>
-                {log.title && (
-                  <small className="log-authors">by {authorLabel}</small>
-                )}
-                <span className="log-preview">{preview || '(no notes)'}</span>
+                {log.title && <small className="log-authors">by {authorLabel}</small>}
+                <span className="log-preview">{preview || "(no notes)"}</span>
               </span>
-              {!detailed && (
-                <small className="log-time">{formatTime(log.timestamp)}</small>
-              )}
+              {!detailed && <small className="log-time">{formatTime(log.timestamp)}</small>}
               {!detailed && (
                 <span className="chevron" aria-hidden="true">
                   <Icon name="chevronRight" size={18} />

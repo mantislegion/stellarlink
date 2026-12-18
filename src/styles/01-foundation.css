@@ -5,7 +5,7 @@
     system-ui,
     -apple-system,
     BlinkMacSystemFont,
-    'Segoe UI',
+    "Segoe UI",
     sans-serif;
   color: #eeeaff;
   background: #080811;
@@ -29,17 +29,8 @@ body {
   min-height: 100vh;
   color: #eeeaff;
   background:
-    radial-gradient(
-      ellipse at 82% 3%,
-      rgba(84, 55, 152, 0.13),
-      transparent 36rem
-    ),
-    radial-gradient(
-      ellipse at 0% 100%,
-      rgba(57, 44, 115, 0.14),
-      transparent 35rem
-    ),
-    #080811;
+    radial-gradient(ellipse at 82% 3%, rgba(84, 55, 152, 0.13), transparent 36rem),
+    radial-gradient(ellipse at 0% 100%, rgba(57, 44, 115, 0.14), transparent 35rem), #080811;
 }
 
 button,
@@ -107,21 +98,9 @@ select:focus-visible,
   gap: 48px;
   padding: 28px 56px 48px;
   background-image:
-    radial-gradient(
-      1px 1px at 8% 12%,
-      rgba(255, 255, 255, 0.5) 50%,
-      transparent
-    ),
-    radial-gradient(
-      1px 1px at 92% 20%,
-      rgba(205, 182, 255, 0.45) 50%,
-      transparent
-    ),
-    radial-gradient(
-      1px 1px at 62% 83%,
-      rgba(255, 255, 255, 0.38) 50%,
-      transparent
-    );
+    radial-gradient(1px 1px at 8% 12%, rgba(255, 255, 255, 0.5) 50%, transparent),
+    radial-gradient(1px 1px at 92% 20%, rgba(205, 182, 255, 0.45) 50%, transparent),
+    radial-gradient(1px 1px at 62% 83%, rgba(255, 255, 255, 0.38) 50%, transparent);
 }
 
 .sidebar {
@@ -194,11 +173,7 @@ select:focus-visible,
   font-size: 1.5625rem;
   border: 1px solid rgba(171, 146, 255, 0.22);
   border-radius: 50%;
-  background: radial-gradient(
-    circle,
-    rgba(125, 81, 237, 0.32),
-    transparent 72%
-  );
+  background: radial-gradient(circle, rgba(125, 81, 237, 0.32), transparent 72%);
 }
 
 .sidebar-caption {
@@ -236,11 +211,7 @@ select:focus-visible,
 .side-nav button:hover,
 .side-nav button.active {
   color: #f4efff;
-  background: linear-gradient(
-    90deg,
-    rgba(137, 91, 250, 0.28),
-    rgba(137, 91, 250, 0.04)
-  );
+  background: linear-gradient(90deg, rgba(137, 91, 250, 0.28), rgba(137, 91, 250, 0.04));
   box-shadow: inset 3px 0 0 var(--accent);
   font-weight: 650;
 }

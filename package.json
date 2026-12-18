@@ -1,9 +1,7 @@
 {
   "name": "stellarlink",
-  "productName": "stellarlink",
   "version": "1.0.0",
   "private": true,
-  "type": "module",
   "description": "Offline plural system tracker for desktop and native mobile",
   "keywords": [
     "offline",
@@ -15,6 +13,7 @@
     "name": "Ezra",
     "email": "npugliese503@gmail.com"
   },
+  "type": "module",
   "main": ".vite/build/main.cjs",
   "scripts": {
     "start": "electron-forge start",
@@ -28,6 +27,11 @@
     "lint:fix": "oxlint --fix && oxfmt --write",
     "test:e2e:run": "playwright test",
     "test:e2e": "electron-forge package && playwright test"
+  },
+  "dependencies": {
+    "electron-squirrel-startup": "^1.0.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@electron-forge/cli": "^8.0.1",
@@ -49,9 +53,5 @@
     "vite": "^8.4.2",
     "vitest": "^5.1.2"
   },
-  "dependencies": {
-    "electron-squirrel-startup": "^1.0.1",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1"
-  }
+  "productName": "stellarlink"
 }

@@ -1,6 +1,6 @@
-import { useState } from 'react';
-import { Avatar } from './Avatar.jsx';
-import { useModalDialog } from './ConfirmDialog.jsx';
+import { useState } from "react";
+import { Avatar } from "./Avatar.jsx";
+import { useModalDialog } from "./ConfirmDialog.jsx";
 
 export function OnboardingModal({
   step,
@@ -13,25 +13,21 @@ export function OnboardingModal({
   onDone,
 }) {
   const { cardRef, requestClose } = useModalDialog(onDone, false);
-  const [systemName, setSystemName] = useState(data.systemProfile.name ?? '');
-  const [name, setName] = useState('');
-  const [role, setRole] = useState('');
+  const [systemName, setSystemName] = useState(data.systemProfile.name ?? "");
+  const [name, setName] = useState("");
+  const [role, setRole] = useState("");
   const [frontNow, setFrontNow] = useState(true);
-  const [error, setError] = useState('');
+  const [error, setError] = useState("");
   const activeMembers = data.members.filter((m) => !m.deletedAt);
-  const steps = [
-    'Name your system',
-    'Add your first member',
-    'Who is fronting?',
-  ];
+  const steps = ["Name your system", "Add your first member", "Who is fronting?"];
 
   function submitMember(event) {
     event.preventDefault();
     try {
       onAddMember(name, role, frontNow);
-      setName('');
-      setRole('');
-      setError('');
+      setName("");
+      setRole("");
+      setError("");
     } catch (caught) {
       setError(caught.message);
     }
@@ -53,7 +49,7 @@ export function OnboardingModal({
       >
         <div className="tutorial-progress">
           {steps.map((label, index) => (
-            <span key={label} className={index <= step ? 'complete' : ''} />
+            <span key={label} className={index <= step ? "complete" : ""} />
           ))}
         </div>
         <small className="muted">
@@ -63,8 +59,7 @@ export function OnboardingModal({
         {step === 0 && (
           <>
             <p className="muted">
-              Optional — this is the name shown on Home. You can change it later
-              in Settings.
+              Optional — this is the name shown on Home. You can change it later in Settings.
             </p>
             <label className="onboard-field">
               <span>System name</span>
@@ -132,11 +127,7 @@ export function OnboardingModal({
               </p>
             )}
             <div className="onboard-actions">
-              <button
-                type="button"
-                className="text-button"
-                onClick={() => setStep(0)}
-              >
+              <button type="button" className="text-button" onClick={() => setStep(0)}>
                 Back
               </button>
               <button type="submit" className="primary-button">
@@ -149,13 +140,11 @@ export function OnboardingModal({
           <>
             <p className="muted">Who is fronting right now?</p>
             <p className="field-hint">
-              Select everyone currently fronting. You can update this any time
-              from a member&apos;s row or the front timeline.
+              Select everyone currently fronting. You can update this any time from a member&apos;s
+              row or the front timeline.
             </p>
             {activeMembers.length === 0 ? (
-              <p className="muted">
-                No members yet — you can skip this for now.
-              </p>
+              <p className="muted">No members yet — you can skip this for now.</p>
             ) : (
               <div className="member-picker-grid onboarding-members">
                 {activeMembers.map((member) => (
@@ -164,8 +153,8 @@ export function OnboardingModal({
                     type="button"
                     className={
                       data.frontingMemberIds.includes(member.id)
-                        ? 'member-pick active'
-                        : 'member-pick'
+                        ? "member-pick active"
+                        : "member-pick"
                     }
                     aria-pressed={data.frontingMemberIds.includes(member.id)}
                     onClick={() => {
@@ -180,19 +169,15 @@ export function OnboardingModal({
                     <span>{member.name}</span>
                     <small>
                       {data.frontingMemberIds.includes(member.id)
-                        ? 'Fronting · click to remove'
-                        : 'Click to add as fronter'}
+                        ? "Fronting · click to remove"
+                        : "Click to add as fronter"}
                     </small>
                   </button>
                 ))}
               </div>
             )}
             <div className="modal-footer">
-              <button
-                type="button"
-                className="pill-button"
-                onClick={() => setStep(1)}
-              >
+              <button type="button" className="pill-button" onClick={() => setStep(1)}>
                 Back
               </button>
               <button type="button" className="primary-button" onClick={onDone}>

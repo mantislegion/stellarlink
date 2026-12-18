@@ -37,10 +37,14 @@
 .light-theme .member-row {
   border-color: rgba(83, 64, 130, 0.12);
   border-left-color: var(--member-color, var(--accent));
-  background: linear-gradient(135deg, #fff, #f3f0fa);
+  background: color-mix(in srgb, var(--member-color, var(--surface)) 10%, var(--surface));
   color: #302a43;
   --app-text: #302a43;
   box-shadow: 0 12px 32px rgba(39, 31, 61, 0.06);
+}
+
+.light-theme .member-row:hover {
+  background: color-mix(in srgb, var(--member-color, var(--surface)) 16%, var(--surface));
 }
 
 .light-theme .member-copy strong,
@@ -117,13 +121,7 @@
 .light-theme .modal-card,
 .light-theme .confirm-card {
   border-color: rgba(83, 64, 130, 0.18);
-  background:
-    radial-gradient(
-      ellipse at 100% 0%,
-      rgba(137, 91, 250, 0.12),
-      transparent 60%
-    ),
-    #fff;
+  background: radial-gradient(ellipse at 100% 0%, rgba(137, 91, 250, 0.12), transparent 60%), #fff;
   color: #302a43;
   box-shadow: 0 25px 80px rgba(39, 31, 61, 0.22);
 }
@@ -136,20 +134,18 @@
 
 .light-theme
   .modal-card
-  input:not([type='color']):not([type='range']):not([type='checkbox']):not(
-    [type='radio']
-  ),
+  input:not([type="color"]):not([type="range"]):not([type="checkbox"]):not([type="radio"]),
 .light-theme .modal-card textarea,
 .light-theme .modal-card select,
 .light-theme .system-settings input,
 .light-theme .system-settings textarea,
 .light-theme .settings-row select,
-.light-theme .settings-row input[type='range'],
+.light-theme .settings-row input[type="range"],
 .light-theme .member-filters select,
 .light-theme .journal-controls select,
 .light-theme .bulk-bar input,
 .light-theme .tag-manager-actions input,
-.light-theme .accent-picker input[type='text'],
+.light-theme .accent-picker input[type="text"],
 .light-theme .field-style-controls select {
   border-color: rgba(83, 64, 130, 0.2);
   background: #fff;
@@ -196,7 +192,7 @@
   color: #5b439e;
 }
 
-.light-theme .undo-bar button[aria-label='Dismiss undo'] {
+.light-theme .undo-bar button[aria-label="Dismiss undo"] {
   background: transparent;
 }
 

@@ -10,11 +10,7 @@
   padding: 16px;
   border: 1px solid rgba(183, 162, 255, 0.14);
   border-radius: var(--radius-md);
-  background: linear-gradient(
-    135deg,
-    rgba(32, 29, 49, 0.92),
-    rgba(16, 15, 27, 0.96)
-  );
+  background: linear-gradient(135deg, rgba(32, 29, 49, 0.92), rgba(16, 15, 27, 0.96));
 }
 
 .front-summary small {
@@ -122,11 +118,7 @@
   border: 1px solid rgba(183, 162, 255, 0.12);
   border-left: 3px solid var(--member-color, var(--accent));
   border-radius: var(--radius-md);
-  background: linear-gradient(
-    135deg,
-    rgba(32, 29, 49, 0.92),
-    rgba(16, 15, 27, 0.96)
-  );
+  background: linear-gradient(135deg, rgba(32, 29, 49, 0.92), rgba(16, 15, 27, 0.96));
 }
 
 .timeline-item.ongoing {
@@ -143,8 +135,7 @@
   margin-top: -4px;
   border-radius: 50%;
   background: var(--member-color, var(--accent));
-  box-shadow: 0 0 8px
-    color-mix(in srgb, var(--member-color, var(--accent)) 60%, transparent);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--member-color, var(--accent)) 60%, transparent);
 }
 
 .timeline-item.ongoing .timeline-rail {
@@ -325,7 +316,7 @@
 }
 
 .fronting-toggle::after {
-  content: '';
+  content: "";
   position: absolute;
   inset: -4px;
 }

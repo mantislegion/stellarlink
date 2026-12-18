@@ -1,5 +1,5 @@
-import { useCallback, useRef, useState } from 'react';
-import { ConfirmContext, ConfirmDialog } from './components/ConfirmDialog.jsx';
+import { useCallback, useRef, useState } from "react";
+import { ConfirmContext, ConfirmDialog } from "./components/ConfirmDialog.jsx";
 
 // Mirrors the askConfirm wiring in renderer.jsx: provides
 // ConfirmContext and renders ConfirmDialog for the active request.
@@ -12,8 +12,8 @@ export function ConfirmHost({ children }) {
       if (resolveRef.current) resolveRef.current(false);
       resolveRef.current = resolve;
       setRequest({
-        cancelLabel: 'Cancel',
-        confirmLabel: 'Confirm',
+        cancelLabel: "Cancel",
+        confirmLabel: "Confirm",
         danger: false,
         ...options,
       });

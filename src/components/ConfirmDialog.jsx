@@ -1,11 +1,11 @@
-import { createContext, useContext, useEffect, useRef } from 'react';
+import { createContext, useContext, useEffect, useRef } from "react";
 
 export const ConfirmContext = createContext(null);
 const FOCUSABLE =
   'button:not([disabled]), a[href], input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [contenteditable="true"], [tabindex]:not([tabindex="-1"])';
 
 function trapFocus(event, card) {
-  if (event.key !== 'Tab' || !card) return;
+  if (event.key !== "Tab" || !card) return;
   const focusable = Array.from(card.querySelectorAll(FOCUSABLE)).filter(
     (node) => node.getClientRects().length > 0,
   );
@@ -36,10 +36,9 @@ export function useModalDialog(onClose, dirty = false) {
     if (dirtyRef.current) {
       const confirmed = askConfirm
         ? await askConfirm({
-            title: 'Discard unsaved changes?',
-            message:
-              'Close this window and discard unsaved changes? Your edits will be lost.',
-            confirmLabel: 'Discard changes',
+            title: "Discard unsaved changes?",
+            message: "Close this window and discard unsaved changes? Your edits will be lost.",
+            confirmLabel: "Discard changes",
             danger: true,
           })
         : false;
@@ -51,11 +50,11 @@ export function useModalDialog(onClose, dirty = false) {
   useEffect(() => {
     const previousFocus = document.activeElement;
     const card = cardRef.current;
-    if (card && !card.hasAttribute('tabindex')) {
-      card.setAttribute('tabindex', '-1');
+    if (card && !card.hasAttribute("tabindex")) {
+      card.setAttribute("tabindex", "-1");
     }
     const preferred =
-      card?.querySelector('[data-autofocus]') ||
+      card?.querySelector("[data-autofocus]") ||
       card?.querySelector(
         'input:not([type="hidden"]):not([type="color"]):not([type="range"]):not([type="radio"]):not([type="checkbox"]):not([disabled]), textarea:not([disabled]), select:not([disabled])',
       );
@@ -63,7 +62,7 @@ export function useModalDialog(onClose, dirty = false) {
 
     function handleKeyDown(event) {
       if (document.querySelector('[data-confirm-dialog="true"]')) return;
-      if (event.key === 'Escape') {
+      if (event.key === "Escape") {
         event.preventDefault();
         void requestClose();
         return;
@@ -71,13 +70,10 @@ export function useModalDialog(onClose, dirty = false) {
       trapFocus(event, card);
     }
 
-    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener("keydown", handleKeyDown);
     return () => {
-      document.removeEventListener('keydown', handleKeyDown);
-      if (
-        previousFocus instanceof HTMLElement &&
-        document.contains(previousFocus)
-      ) {
+      document.removeEventListener("keydown", handleKeyDown);
+      if (previousFocus instanceof HTMLElement && document.contains(previousFocus)) {
         previousFocus.focus();
       }
     };
@@ -96,7 +92,7 @@ export function ConfirmDialog({ request, onCancel, onConfirm }) {
     (request.danger ? cancelRef.current : confirmRef.current)?.focus();
 
     function handleKeyDown(event) {
-      if (event.key === 'Escape') {
+      if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
         onCancel();
@@ -105,13 +101,10 @@ export function ConfirmDialog({ request, onCancel, onConfirm }) {
       trapFocus(event, cardRef.current);
     }
 
-    document.addEventListener('keydown', handleKeyDown, true);
+    document.addEventListener("keydown", handleKeyDown, true);
     return () => {
-      document.removeEventListener('keydown', handleKeyDown, true);
-      if (
-        previousFocus instanceof HTMLElement &&
-        document.contains(previousFocus)
-      ) {
+      document.removeEventListener("keydown", handleKeyDown, true);
+      if (previousFocus instanceof HTMLElement && document.contains(previousFocus)) {
         previousFocus.focus();
       }
     };
@@ -137,20 +130,13 @@ export function ConfirmDialog({ request, onCancel, onConfirm }) {
         <h2 id="confirm-title">{request.title}</h2>
         <p id="confirm-message">{request.message}</p>
         <div className="confirm-actions">
-          <button
-            type="button"
-            ref={cancelRef}
-            className="pill-button"
-            onClick={onCancel}
-          >
+          <button type="button" ref={cancelRef} className="pill-button" onClick={onCancel}>
             {request.cancelLabel}
           </button>
           <button
             type="button"
             ref={confirmRef}
-            className={
-              request.danger ? 'pill-button danger-action' : 'primary-button'
-            }
+            className={request.danger ? "pill-button danger-action" : "primary-button"}
             onClick={onConfirm}
           >
             {request.confirmLabel}

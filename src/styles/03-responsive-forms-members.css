@@ -118,11 +118,7 @@
 
 .linked-chip.active {
   border-color: var(--member-color, var(--accent));
-  background: color-mix(
-    in srgb,
-    var(--member-color, var(--accent)) 22%,
-    transparent
-  );
+  background: color-mix(in srgb, var(--member-color, var(--accent)) 22%, transparent);
   color: #f4efff;
 }
 
@@ -169,8 +165,7 @@
   width: 43px;
   height: 43px;
   place-items: center;
-  border: 1px solid
-    color-mix(in srgb, var(--member-color, #895bfa) 45%, transparent);
+  border: 1px solid color-mix(in srgb, var(--member-color, #895bfa) 45%, transparent);
   border-radius: 50%;
   background: var(--member-color, #895bfa);
   color: var(--symbol-color, #090812);
@@ -265,11 +260,16 @@
   text-align: left;
   border: 1px solid var(--line);
   border-left: 3px solid var(--member-color, var(--accent));
-  background: var(--surface);
+  background: color-mix(in srgb, var(--member-color, var(--surface)) 10%, var(--surface));
   transition:
     transform 160ms ease,
     border-color 160ms ease,
+    background 160ms ease,
     filter 160ms ease;
+}
+
+.member-row:hover {
+  background: color-mix(in srgb, var(--member-color, var(--surface)) 16%, var(--surface));
 }
 
 .member-row .avatar {
@@ -292,8 +292,7 @@
 /* Keep all row labels legible against the neutral row surface. */
 .member-row .member-copy strong,
 .member-row .member-copy small,
-.member-row .last-active,
-.member-row .member-status-line {
+.member-row .last-active {
   color: inherit;
 }
 
@@ -323,7 +322,7 @@
   color: inherit;
 }
 
-.member-row input[type='checkbox'] {
+.member-row input[type="checkbox"] {
   accent-color: #fff;
 }
 
@@ -761,4 +760,38 @@ button.danger-action:hover {
   color: #b29aff;
   font-size: 0.75rem;
   font-weight: 500;
+}
+
+/* ---- Collapsible sections (member profile) ---- */
+
+.collapsible-section .collapsible-trigger {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+.collapsible-section .collapsible-trigger h2 {
+  margin: 0;
+}
+
+.collapsible-section .collapsible-trigger .muted {
+  margin-left: auto;
+}
+
+.collapse-chevron {
+  transition: transform 160ms ease;
+  flex: none;
+}
+
+.collapse-chevron.open {
+  transform: rotate(180deg);
+}
+
+.collapsible-body {
+  margin-top: 12px;
 }

@@ -2,50 +2,50 @@
 // are easy to test. Layout is a per-device UI preference stored in
 // localStorage (not part of the backed-up domain state).
 
-export const HOME_LAYOUT_STORAGE_KEY = 'stellarlink.homeLayout';
+export const HOME_LAYOUT_STORAGE_KEY = "stellarlink.homeLayout";
 
 export const HOME_WIDGETS = {
-  overview: { label: 'Overview' },
-  currentFront: { label: 'Current front' },
-  pinned: { label: 'Pinned' },
-  shortcuts: { label: 'Shortcuts' },
-  recentJournals: { label: 'Recent journal entries' },
+  overview: { label: "Overview" },
+  currentFront: { label: "Current front" },
+  pinned: { label: "Pinned" },
+  shortcuts: { label: "Shortcuts" },
+  recentJournals: { label: "Recent journal entries" },
 };
 
 export const HOME_WIDGET_IDS = Object.keys(HOME_WIDGETS);
 
-export const HOME_WIDTHS = ['full', 'half'];
+export const HOME_WIDTHS = ["full", "half"];
 
 const DEFAULT_ITEMS = HOME_WIDGET_IDS.map((id) => ({
   id,
   visible: true,
-  width: 'full',
+  width: "full",
 }));
 
 export const HOME_PRESETS = {
   default: {
-    label: 'Default',
+    label: "Default",
     items: DEFAULT_ITEMS,
   },
   minimal: {
-    label: 'Minimal',
+    label: "Minimal",
     items: DEFAULT_ITEMS.map((item) => ({
       ...item,
-      visible: ['overview', 'currentFront', 'shortcuts'].includes(item.id),
+      visible: ["overview", "currentFront", "shortcuts"].includes(item.id),
     })),
   },
   full: {
-    label: 'Full',
+    label: "Full",
     items: DEFAULT_ITEMS.map((item) => ({
       ...item,
-      width: ['overview', 'currentFront'].includes(item.id) ? 'half' : 'full',
+      width: ["overview", "currentFront"].includes(item.id) ? "half" : "full",
     })),
   },
 };
 
 export function createDefaultHomeLayout() {
   return {
-    preset: 'default',
+    preset: "default",
     items: DEFAULT_ITEMS.map((item) => ({ ...item })),
   };
 }
@@ -63,14 +63,14 @@ export function normalizeHomeLayout(raw) {
     items.push({
       id,
       visible: candidate.visible !== false,
-      width: HOME_WIDTHS.includes(candidate.width) ? candidate.width : 'full',
+      width: HOME_WIDTHS.includes(candidate.width) ? candidate.width : "full",
     });
   }
   for (const id of HOME_WIDGET_IDS) {
-    if (!seen.has(id)) items.push({ id, visible: true, width: 'full' });
+    if (!seen.has(id)) items.push({ id, visible: true, width: "full" });
   }
   return {
-    preset: typeof raw?.preset === 'string' ? raw.preset : 'custom',
+    preset: typeof raw?.preset === "string" ? raw.preset : "custom",
     items,
   };
 }
@@ -86,10 +86,8 @@ export function applyHomePreset(presetId) {
 
 function updateItem(layout, id, change) {
   return {
-    preset: 'custom',
-    items: layout.items.map((item) =>
-      item.id === id ? { ...item, ...change(item) } : item,
-    ),
+    preset: "custom",
+    items: layout.items.map((item) => (item.id === id ? { ...item, ...change(item) } : item)),
   };
 }
 
@@ -104,11 +102,11 @@ export function setHomeWidgetWidth(layout, id, width) {
 
 export function moveHomeWidget(layout, id, direction) {
   const index = layout.items.findIndex((item) => item.id === id);
-  const target = index + (direction === 'up' ? -1 : 1);
+  const target = index + (direction === "up" ? -1 : 1);
   if (index < 0 || target < 0 || target >= layout.items.length) return layout;
   const items = [...layout.items];
   [items[index], items[target]] = [items[target], items[index]];
-  return { preset: 'custom', items };
+  return { preset: "custom", items };
 }
 
 export function loadHomeLayout(storage = globalThis.localStorage) {

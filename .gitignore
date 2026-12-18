@@ -44,3 +44,4 @@ mobile/ios/
 # icon-design/, BACKLOG.md and any *.test.* / *.spec.* files.
 **/*.test.*
 **/*.spec.*
+/.claude

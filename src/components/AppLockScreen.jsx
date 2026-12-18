@@ -1,16 +1,16 @@
-import { useState } from 'react';
+import { useState } from "react";
 
 export function AppLockScreen({ onUnlock, systemName }) {
-  const [pin, setPin] = useState('');
-  const [error, setError] = useState('');
+  const [pin, setPin] = useState("");
+  const [error, setError] = useState("");
   function submit(event) {
     event.preventDefault();
     if (onUnlock(pin.trim() || pin)) {
-      setPin('');
-      setError('');
+      setPin("");
+      setError("");
     } else {
-      setError('Incorrect PIN or password. Try again.');
-      setPin('');
+      setError("Incorrect PIN or password. Try again.");
+      setPin("");
     }
   }
   return (
@@ -20,9 +20,7 @@ export function AppLockScreen({ onUnlock, systemName }) {
           ✦
         </span>
         <h1>{systemName}</h1>
-        <p className="muted">
-          Stellarlink is locked. Enter your PIN or password to continue.
-        </p>
+        <p className="muted">Stellarlink is locked. Enter your PIN or password to continue.</p>
         <label className="app-lock-field">
           <span>PIN or password</span>
           <input
@@ -43,8 +41,8 @@ export function AppLockScreen({ onUnlock, systemName }) {
           Unlock
         </button>
         <small className="welcome-foot">
-          Your data is stored unencrypted on this device; device lock and
-          filesystem protections apply.
+          Your data is stored unencrypted on this device; device lock and filesystem protections
+          apply.
         </small>
       </form>
     </main>

@@ -6,9 +6,9 @@
 export function logEvent(level, event, meta = {}) {
   const entry = { ts: new Date().toISOString(), level, event, ...meta };
   const line = JSON.stringify(entry);
-  if (level === 'error') {
+  if (level === "error") {
     console.error(line);
-  } else if (level === 'warn') {
+  } else if (level === "warn") {
     console.warn(line);
   } else {
     console.info(line);
@@ -16,13 +16,13 @@ export function logEvent(level, event, meta = {}) {
 }
 
 export function logInfo(event, meta) {
-  logEvent('info', event, meta);
+  logEvent("info", event, meta);
 }
 
 export function logWarn(event, meta) {
-  logEvent('warn', event, meta);
+  logEvent("warn", event, meta);
 }
 
 export function logError(event, meta) {
-  logEvent('error', event, meta);
+  logEvent("error", event, meta);
 }

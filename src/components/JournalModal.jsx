@@ -1,7 +1,7 @@
-import { useState } from 'react';
-import { fromLocalInputValue, toLocalInputValue } from '../domain.js';
-import { useModalDialog } from './ConfirmDialog.jsx';
-import { Icon } from './Icon.jsx';
+import { useState } from "react";
+import { fromLocalInputValue, toLocalInputValue } from "../domain.js";
+import { useModalDialog } from "./ConfirmDialog.jsx";
+import { Icon } from "./Icon.jsx";
 
 export function JournalModal({
   members,
@@ -19,27 +19,20 @@ export function JournalModal({
     );
     if (existing.length > 0) return existing;
     if (initialJournal?.memberId) return [initialJournal.memberId];
-    if (
-      selectedMemberId &&
-      activeMembers.some((member) => member.id === selectedMemberId)
-    ) {
+    if (selectedMemberId && activeMembers.some((member) => member.id === selectedMemberId)) {
       return [selectedMemberId];
     }
-    const fronting = activeMembers.filter((member) =>
-      frontingMemberIds.includes(member.id),
-    );
+    const fronting = activeMembers.filter((member) => frontingMemberIds.includes(member.id));
     if (fronting.length === 1) return [fronting[0].id];
-    return [];
+    return [fronting[0].id];
   })();
-  const [title, setTitle] = useState(initialJournal?.title ?? '');
+  const [title, setTitle] = useState(initialJournal?.title ?? "");
   const [authorIds, setAuthorIds] = useState(initialAuthorIds);
-  const [authorQuery, setAuthorQuery] = useState('');
-  const [notes, setNotes] = useState(initialJournal?.notes ?? '');
-  const [tags, setTags] = useState(initialJournal?.tags.join(', ') ?? '');
-  const [when, setWhen] = useState(() =>
-    toLocalInputValue(initialJournal?.timestamp),
-  );
-  const [error, setError] = useState('');
+  const [authorQuery, setAuthorQuery] = useState("");
+  const [notes, setNotes] = useState(initialJournal?.notes ?? "");
+  const [tags, setTags] = useState(initialJournal?.tags.join(", ") ?? "");
+  const [when, setWhen] = useState(() => toLocalInputValue(initialJournal?.timestamp));
+  const [error, setError] = useState("");
   const [baseline] = useState(() => ({
     title,
     notes,
@@ -51,21 +44,20 @@ export function JournalModal({
     title !== baseline.title ||
     notes !== baseline.notes ||
     tags !== baseline.tags ||
-    authorIds.join('|') !== baseline.authorIds.join('|') ||
+    authorIds.join("|") !== baseline.authorIds.join("|") ||
     when !== baseline.when;
   const { cardRef, requestClose } = useModalDialog(onClose, dirty);
 
   function submit(event) {
     event.preventDefault();
     try {
-      if (authorIds.length === 0)
-        throw new Error('Choose at least one member.');
+      if (authorIds.length === 0) throw new Error("Choose at least one member.");
       if (!title.trim() && !notes.trim())
-        throw new Error('Add a title or some notes before saving.');
+        throw new Error("Add a title or some notes before saving.");
       onSave(
         authorIds,
         notes,
-        tags.split(','),
+        tags.split(","),
         title,
         when ? fromLocalInputValue(when) : undefined,
       );
@@ -75,10 +67,8 @@ export function JournalModal({
   }
 
   function addAuthor(id) {
-    setAuthorIds((current) =>
-      current.includes(id) ? current : [...current, id],
-    );
-    setAuthorQuery('');
+    setAuthorIds((current) => (current.includes(id) ? current : [...current, id]));
+    setAuthorQuery("");
   }
 
   function removeAuthor(id) {
@@ -112,7 +102,7 @@ export function JournalModal({
         <div className="modal-heading">
           <div className="modal-title-group">
             <h2 id="journal-dialog-title">
-              {initialJournal ? 'Edit journal entry' : 'Write a journal entry'}
+              {initialJournal ? "Edit journal entry" : "Write a journal entry"}
             </h2>
             {dirty && <span className="unsaved-note">Unsaved changes</span>}
           </div>
@@ -130,11 +120,7 @@ export function JournalModal({
           <>
             <p>Add a member before writing a journal entry.</p>
             <div className="modal-footer">
-              <button
-                type="button"
-                className="primary-button"
-                onClick={onClose}
-              >
+              <button type="button" className="primary-button" onClick={onClose}>
                 Close
               </button>
             </div>
@@ -160,7 +146,7 @@ export function JournalModal({
                     <span
                       key={member.id}
                       className="linked-chip active author-chip"
-                      style={{ '--member-color': member.color }}
+                      style={{ "--member-color": member.color }}
                     >
                       {member.name}
                       <button
@@ -181,8 +167,8 @@ export function JournalModal({
                 onChange={(event) => setAuthorQuery(event.target.value)}
                 placeholder={
                   authorIds.length === 0
-                    ? 'Search members to add as authors…'
-                    : 'Add another author…'
+                    ? "Search members to add as authors…"
+                    : "Add another author…"
                 }
                 aria-label="Search members to add as authors"
               />
@@ -200,7 +186,7 @@ export function JournalModal({
                       >
                         <span
                           className="author-dot"
-                          style={{ '--member-color': member.color }}
+                          style={{ "--member-color": member.color }}
                           aria-hidden="true"
                         />
                         {member.name}
@@ -222,18 +208,16 @@ export function JournalModal({
                 aria-label="Journal entry date and time"
               />
               {!initialJournal && (
-                <small className="field-hint">
-                  Leave empty to use the current date and time.
-                </small>
+                <small className="field-hint">Leave empty to use the current date and time.</small>
               )}
             </label>
             <label>
-              <span>Entry</span>
               <textarea
                 value={notes}
                 onChange={(event) => setNotes(event.target.value)}
                 placeholder="What would you like to remember? Markdown works too: # headings, - lists, **bold**, *italic*, `code`, [links](https://…)"
                 rows="4"
+                aria-label="Journal entry"
               />
             </label>
             <label>
@@ -257,15 +241,11 @@ export function JournalModal({
               </p>
             )}
             <div className="modal-footer">
-              <button
-                type="button"
-                className="pill-button"
-                onClick={requestClose}
-              >
+              <button type="button" className="pill-button" onClick={requestClose}>
                 Cancel
               </button>
               <button className="primary-button" type="submit">
-                {initialJournal ? 'Save changes' : 'Save journal entry'}
+                {initialJournal ? "Save changes" : "Save journal entry"}
               </button>
             </div>
           </>
